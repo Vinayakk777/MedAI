@@ -8,7 +8,7 @@ This guide deploys the **single-instance ~5–10 user** version to production **
   - Chat / voice text → `openai/gpt-oss-120b`
   - JSON/analysis engines → `openai/gpt-oss-20b`
   - Image/vision → `qwen/qwen3.6-27b`
-- **Clerk** — free auth (existing dev keys). For a real domain you switch to **production** keys.
+- **Supabase** — free auth (email/password). Production needs only your Supabase project URL + keys, no custom domain.
 - **UptimeRobot** — free pinger that hits your URL every ~5 min so Render free tier never cold-sleeps (no splash/countdown page needed).
 
 All current services are well within free tier limits for a handful of users. The only free-tier gotcha is Render sleeping after ~15 min idle — UptimeRobot solves that.
@@ -34,7 +34,7 @@ So production serves everything over a **single port** (`PORT`, default 5000). N
 - A GitHub/GitLab repo containing the project.
 - Neon database URL (already have).
 - Groq API key (already have).
-- Clerk application (already have, currently dev keys).
+- Supabase project (free tier) for auth.
 - Render account (free).
 - UptimeRobot account (free).
 
@@ -84,31 +84,35 @@ Then start the API only.
 | `NODE_VERSION` | `22` |
 | `DATABASE_URL` | your Neon **pooled** connection string (`?sslmode=require` → use `verify-full` or the Neon-issued URL) |
 | `GROQ_API_KEY` | your Groq key |
-| `CLERK_SECRET_KEY` | **production** secret key |
-| `CLERK_PUBLISHABLE_KEY` | **production** publishable key |
-| `VITE_CLERK_PUBLISHABLE_KEY` | the same production publishable key |
-| `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
+| `SUPABASE_URL` | your Supabase project URL |
+| `SUPABASE_ANON_KEY` | Supabase anon key (backend) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (server-only) |
+| `VITE_SUPABASE_URL` | the same project URL (frontend bundle) |
+| `VITE_SUPABASE_ANON_KEY` | the same anon key (frontend bundle) || `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
 | `GOOGLE_HEALTH_CLIENT_SECRET` | *(optional)* your Google OAuth client secret |
 | `GOOGLE_HEALTH_REDIRECT_URI` | *(optional)* `https://<your-app>.onrender.com/dashboard` |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
-> **Important:** Do **not** set `OPENAI_API_KEY`. Embeddings/RAG default to OpenAI with that key; if you have no OpenAI key, RAG embedding creation is unavailable (the rest of the app works). Only set it if you deliberately enable OpenAI embeddings.
+> **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable (the rest of the app works).
 
-> **Important:** The Clerk publishable key is embedded in the frontend bundle, so it's public by design — but make sure you're using the **production** key instance, not dev.
+> **Important:** The Supabase anon key is embedded in the frontend bundle, so it's public by design. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the frontend.
 
 ---
 
-## 5. Clerk production setup (before you can sign in on the real domain)
+## 5. Supabase auth setup
 
-1. Clerk Dashboard → your app → **Domains**.
-2. Add your domain: `https://<your-app>.onrender.com`.
-   - Remove `localhost` and the replit/dev domain if you want prod-only.
-3. Under **API Keys**, ensure you're on the **Production** instance and copy:
-   - **Secret key** (`sk_live_...`) → `CLERK_SECRET_KEY`
-   - **Publishable key** (`pk_live_...`) → `CLERK_PUBLISHABLE_KEY` **and** `VITE_CLERK_PUBLISHABLE_KEY`
-4. If you use Google social login with Clerk, add your render domain to the Google OAuth redirect allowlist too.
+1. Create a free Supabase project (or reuse an existing one).
+2. Project Settings → **API** → copy:
+   - **Project URL** → `SUPABASE_URL` **and** `VITE_SUPABASE_URL`
+   - **anon public key** → `SUPABASE_ANON_KEY` **and** `VITE_SUPABASE_ANON_KEY`
+   - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` (server only)
+3. Authentication → **Providers** → enable **Email** (email/password). Disable email confirmation if you want instant sign-in for a demo.
+4. Authentication → **URL Configuration** → add `https://<your-app>.onrender.com` as the Site URL / redirect.
+5. Build the frontend **after** setting the `VITE_*` vars — Vite embeds them at build time.
 
-> Clerk free tier supports thousands of users — far more than this app needs.
+> Supabase's free tier includes 50k monthly active users. No custom domain is required for production auth. Free projects pause after ~1 week of inactivity, so keep the app warm (see UptimeRobot below) or upgrade.
+>
+> ⚠️ No free auth provider includes a HIPAA BAA. Do not store real PHI in a free-tier deployment.
 
 ---
 
@@ -119,7 +123,7 @@ After the service deploys:
 1. **Health check**: `GET https://<your-app>.onrender.com/api/healthz` → `{"status":"ok"}`.
 2. **Homepage**: `https://<your-app>.onrender.com/` → the React SPA loads.
 3. **Static SPA routes**: `/chat`, `/dashboard`, `/about`, etc. return the SPA (HTTP 200) thanks to the `/*/*` fallback — **not** 404.
-4. **Auth**: sign up / sign in works against Clerk production.
+4. **Auth**: sign up / sign in works against Supabase.
 5. **Chat**: send a text message — streams via `openai/gpt-oss-120b`.
 6. **Image**: upload a photo — vision analysis streams via `qwen/qwen3.6-27b`.
 7. **Dashboard/Medical History**: chat symptoms → they appear under Active Conditions → the **Solved** button moves them to Past (backed by the `resolved_conditions` table).
@@ -165,7 +169,7 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 |---|---|
 | `healthz` not OK | `NODE_ENV`/`PORT` missing, or `DATABASE_URL` not set / unreachable. Check Render logs. |
 | Blank SPA / assets 404 | Frontend not built → confirm `pnpm run build` produced `artifacts/medical-ai/dist/public`. Set `BASE_PATH=/`. |
-| Sign-in redirect loop | Clerk domain not added for the render domain, or dev keys still set. Switch to production keys + add domain. |
+| Sign-in redirect loop | Supabase Site URL / redirect URLs do not include the Render domain. Update Authentication → URL Configuration. |
 | Chat returns errors | `GROQ_API_KEY` missing/expired, or free-tier rate limit (30 RPM on GPT-OSS). Retry. |
 | Image analysis fails | Vision needs `qwen/qwen3.6-27b`; confirm the model ID is current on Groq (vision models change frequently). |
 | Cold-sleep on first click | Normal if UptimeRobot not set up yet. Add the 5-min monitor. |
@@ -178,6 +182,6 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 - **Render** Web Service (free) — limited by 750 instance-hrs/mo (one service fits).
 - **Neon** free Postgres — storage/limits fine.
 - **Groq** free — generous developer-plan rate limits; ~10 users fine.
-- **Clerk** free — thousands of MAU.
+- **Supabase** free — 50k MAU (pauses after ~1 week idle).
 - **UptimeRobot** free — 50 monitors.
 - **Total: $0/mo.**

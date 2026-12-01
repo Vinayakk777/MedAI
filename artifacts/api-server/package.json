@@ -4,15 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
+    "dev": "pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "rag:eval": "pnpm -w run eval:rag"
   },
   "dependencies": {
-    "@clerk/express": "^2.1.21",
-    "@clerk/shared": "^4.13.1",
     "@langchain/core": "^1.5.0",
     "@langchain/openai": "^1.8.5",
     "@langchain/textsplitters": "^1.0.2",

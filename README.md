@@ -9,7 +9,7 @@
 [![Express](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express)](https://expressjs.com)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org)
 [![Groq](https://img.shields.io/badge/Groq-LLM-F55036?style=flat-square&logo=groq)](https://groq.com)
-[![Clerk](https://img.shields.io/badge/Clerk-Auth-6C47FF?style=flat-square)](https://clerk.com)
+[![Supabase](https://img.shields.io/badge/Supabase-Auth-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 **An end-to-end AI healthcare SaaS** — streaming symptom consultations, image analysis, medical history, health dashboards, safety guardrails, and clinician tooling.
@@ -43,7 +43,10 @@
 - Blocked responses are never sent to the patient
 
 ### 👩‍⚕️ Clinician Portal (`/clinician`)
-- Pending consultation review, care plans, physician notes, FHIR export, alert center
+- **Auth-gated entry** — requires a signed-in user with an active `clinician_profiles` row
+- Dashboard, patient records, pending consultation review, care plans, physician notes, referrals, alerts, timeline, FHIR export
+- **Admin clinician management** — create/deactivate profiles and assign patients (role-checked on the API)
+- **First-run bootstrap** — the first user can claim the initial admin account when no clinicians exist
 
 ### 📄 Documents & RAG (`/documents`, `/rag-admin`)
 - Upload/process medical documents, lab values, medications, trends, image analysis
@@ -65,18 +68,18 @@ MediBot-Core/
 │   │   ├── src/
 │   │   │   ├── pages/           # Home, Chat, Dashboard, About, Clinician, Documents, RAG admin
 │   │   │   ├── components/      # chat/, dashboard/, clinician/, safety/, observability/, documents/, ui/
-│   │   │   └── App.tsx          # ClerkProvider + ErrorBoundary + AnimatedRouter
+│   │   │   └── App.tsx          # AuthProvider (Supabase) + ErrorBoundary + AnimatedRouter
 │   │   └── vite.config.ts       # build.outDir = dist/public, base = BASE_PATH
 │   └── api-server/          # Express 5 backend (bundled to dist/index.mjs)
 │       ├── src/
 │       │   ├── routes/          # conversations, memory, dashboard, wellness, safety, clinician, documents, observability, rag-admin
 │       │   ├── lib/             # aiClient, multi-agent, safety/, memoryEngine, storage
-│       │   └── app.ts           # clerkMiddleware + serves ../medical-ai/dist/public
+│       │   └── app.ts           # Express app + serves ../medical-ai/dist/public
 │       └── e2e_test.mjs         # end-to-end API test suite
 ├── lib/
 │   └── db/                  # Drizzle ORM schema + migrations
 ├── start_dev.ps1            # Windows dev launcher (API :5000, frontend :3000)
-├── DEPLOY.md                # Free deployment guide (Render + Neon + Groq + Clerk)
+├── DEPLOY.md                # Free deployment guide (Render + Neon + Groq + Supabase)
 └── pnpm-workspace.yaml      # Workspace + supply-chain pinning (minimumReleaseAge)
 ```
 
@@ -85,10 +88,9 @@ MediBot-Core/
 ```
 Browser (React SPA served by Express)
     │
-    ├── /api/*              → Express API (auth via Clerk)
+    ├── /api/*              → Express API (auth via Supabase JWT)
     │                         ├── PostgreSQL (Neon, Drizzle ORM)
     │                         └── Groq LLMs (streaming SSE)
-    └── /api/__clerk/*      → Clerk proxy (frontend API)
 ```
 
 ### AI Model Routing (Groq)
@@ -113,14 +115,14 @@ Browser (React SPA served by Express)
 | Recharts | Charts |
 | Wouter | Client-side routing |
 | TanStack Query | Server state |
-| Clerk (`@clerk/clerk-react`) | Authentication |
+| Supabase Auth (`@supabase/supabase-js`) | Email/password auth + session |
 
 ### Backend
 | Package | Purpose |
 |---|---|
 | Node 24 + Express 5 | HTTP API |
 | Drizzle ORM | Type-safe PostgreSQL |
-| Clerk (`@clerk/express`) | JWT auth middleware |
+| Supabase JWT | Bearer-token auth middleware |
 | pino + pino-http | Structured logging |
 | zod | Runtime validation |
 | SSE | Streaming responses |
@@ -131,7 +133,7 @@ Browser (React SPA served by Express)
 | Render | Hosts API + built SPA (single web service) |
 | Neon | PostgreSQL (free tier, pooled) |
 | Groq | LLM inference |
-| Clerk | Auth (user management, OAuth, SSO) |
+| Supabase | Auth (email/password, sessions, admin user lookup) |
 
 ---
 
@@ -146,9 +148,13 @@ Browser (React SPA served by Express)
 pnpm install --frozen-lockfile
 ```
 
-### 2. Start (Windows)
+### 2. Start (two terminals)
 ```bash
-.\start_dev.ps1
+# Terminal 1 — API (port 5000)
+pnpm --filter @workspace/api-server dev
+
+# Terminal 2 — frontend (port 3000, proxies /api → :5000)
+pnpm --filter @workspace/medical-ai dev
 ```
 - API server → `http://localhost:5000`
 - Frontend (Vite) → `http://localhost:3000`
@@ -171,18 +177,23 @@ cd artifacts/api-server && pnpm start
 |---|---|---|
 | `DATABASE_URL` | ✅ | Neon/Postgres connection string |
 | `GROQ_API_KEY` | ✅ | Groq API key (LLM inference) |
-| `CLERK_SECRET_KEY` | ✅ | Clerk secret (`sk_test_...` dev / `sk_live_...` prod) |
-| `CLERK_PUBLISHABLE_KEY` | ✅ | Clerk publishable key (backend) |
-| `VITE_CLERK_PUBLISHABLE_KEY` | ✅ | Clerk publishable key (frontend bundle) |
-| `PORT` | ⬜ | API port (default `5000`) |
+| `SUPABASE_URL` | ✅ | Supabase project URL (backend) |
+| `SUPABASE_ANON_KEY` | ✅ | Supabase anon key (backend token verification) |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Supabase service-role key (server-side admin auth lookups) |
+| `VITE_SUPABASE_URL` | ✅ | Supabase project URL (frontend bundle) |
+| `VITE_SUPABASE_ANON_KEY` | ✅ | Supabase anon key (frontend bundle) |
+| `PORT` | ⬜ | API port (default `5000`; Vite dev uses `3000`) |
 | `BASE_PATH` | ⬜ | URL base path (default `/`) |
 | `NODE_ENV` | ⬜ | `development` / `production` |
 | `DEV_AUTH_USER_ID` | ⬜ | **Dev-only** auth bypass (never set in production; guarded by `NODE_ENV !== "production"`) |
-| `OPENAI_API_KEY` | ⬜ | Only if using OpenAI embeddings for RAG |
+| `OPENAI_API_KEY` | ⬜ | Optional fallback LLM + embeddings for RAG |
+| `GOOGLE_AI_API_KEY` | ⬜ | Optional free embedding provider for RAG |
 | `GOOGLE_HEALTH_*` | ⬜ | Optional Google Health Connect OAuth |
 | `CORS_ALLOWED_ORIGINS` | ⬜ | Comma-separated allowed CORS origins (loopback allowed in dev) |
 | `JSON_BODY_LIMIT` | ⬜ | JSON body limit (default `2mb`) |
 | `FORM_BODY_LIMIT` | ⬜ | Form body limit (default `1mb`) |
+
+> `VITE_*` values are embedded in the frontend bundle at build time, so set them before `pnpm run build`. The anon key is public by design; never expose the service-role key to the frontend.
 
 ---
 
@@ -198,7 +209,7 @@ npx --yes pnpm@11.17.0 install --frozen-lockfile && npx --yes pnpm@11.17.0 run b
 ```
 **Start command:** `node artifacts/api-server/dist/index.mjs`
 
-Push to `main` → Render auto-rebuilds. Full guide with env vars, Clerk production setup, and cold-start mitigation (UptimeRobot): **[DEPLOY.md](./DEPLOY.md)**.
+Push to `main` → Render auto-rebuilds. Full guide with env vars, Supabase production setup, and cold-start mitigation (UptimeRobot): **[DEPLOY.md](./DEPLOY.md)**.
 
 ---
 
@@ -216,7 +227,7 @@ Push to `main` → Render auto-rebuilds. Full guide with env vars, Clerk product
 | `GET` | `/api/safety/summary` | Safety evaluation summary |
 | `GET` | `/api/wellness/overview` | Wellness score |
 
-All `/api/*` routes require Clerk auth (except `/api/healthz`).
+All `/api/*` routes require a Supabase session token (except `/api/healthz`).
 
 ---
 
@@ -244,7 +255,8 @@ Verified flows: multimodal streaming, image upload/retrieval, text-only streamin
 
 ## 🔒 Security
 
-- Clerk JWT auth on every `/api/*` route (`@clerk/express`)
+- Supabase JWT auth on every `/api/*` route (bearer token verified server-side)
+- Clinician endpoints require an active `clinician_profiles` row + role checks; patient data is scoped to assignments
 - Clinical safety pipeline blocks dangerous advice before it reaches patients
 - pino logs redact auth headers/query strings
 - pnpm `minimumReleaseAge` supply-chain protection

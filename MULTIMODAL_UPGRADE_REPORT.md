@@ -4,7 +4,7 @@ Date: 2026-08-14
 
 ## Overview
 
-The existing AI Medical Chatbot was upgraded into a single unified multimodal chat supporting **text**, **voice input**, **voice output**, **medical image upload/analysis**, **symptom analysis**, and **red-flag triage/escalation**. All existing architecture, auth (Clerk), database (Drizzle + Postgres/Neon), Groq client, SSE streaming, and the wider dashboard/clinician features were preserved. No mock/fake functionality was introduced.
+The existing AI Medical Chatbot was upgraded into a single unified multimodal chat supporting **text**, **voice input**, **voice output**, **medical image upload/analysis**, **symptom analysis**, and **red-flag triage/escalation**. All existing architecture, auth (Supabase), database (Drizzle + Postgres/Neon), Groq client, SSE streaming, and the wider dashboard/clinician features were preserved. No mock/fake functionality was introduced.
 
 ## Features delivered
 

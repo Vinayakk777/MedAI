@@ -1,2 +1,2 @@
-- [Clerk afterSignInUrl](clerk-redirect.md) — `afterSignInUrl`/`afterSignUpUrl` are NOT valid ClerkProvider props; use HomeRedirect component for post-login routing instead.
+- [Supabase auth](supabase-auth.md) — Auth is Supabase (not Clerk); `installAuthenticatedFetch()` adds bearer tokens to `/api` fetches and clinician access is gated by `clinician_profiles`.
 - [OpenAI streaming SSE](openai-sse.md) — Backend streams `data: {content}` chunks then `data: {done, userMessage, aiMessage}`; frontend reads with `getReader()` + `TextDecoder`, shows typing indicator until first token, then switches to streaming message.

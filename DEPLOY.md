@@ -8,7 +8,7 @@ This guide deploys the **single-instance ~5–10 user** version to production **
   - Chat / voice text → `openai/gpt-oss-120b`
   - JSON/analysis engines → `openai/gpt-oss-20b`
   - Image/vision → `qwen/qwen3.6-27b`
-- **Supabase** — free auth (email/password). Production needs only your Supabase project URL + keys, no custom domain.
+- **Kinde** — free managed auth (hosted sign-in/sign-up). Production works on a `yourbusiness.kinde.com` subdomain; no custom domain or card required.
 - **UptimeRobot** — free pinger that hits your URL every ~5 min so Render free tier never cold-sleeps (no splash/countdown page needed).
 
 All current services are well within free tier limits for a handful of users. The only free-tier gotcha is Render sleeping after ~15 min idle — UptimeRobot solves that.
@@ -34,7 +34,7 @@ So production serves everything over a **single port** (`PORT`, default 5000). N
 - A GitHub/GitLab repo containing the project.
 - Neon database URL (already have).
 - Groq API key (already have).
-- Supabase project (free tier) for auth.
+- Kinde account (free tier) for auth.
 - Render account (free).
 - UptimeRobot account (free).
 
@@ -84,33 +84,42 @@ Then start the API only.
 | `NODE_VERSION` | `22` |
 | `DATABASE_URL` | your Neon **pooled** connection string (`?sslmode=require` → use `verify-full` or the Neon-issued URL) |
 | `GROQ_API_KEY` | your Groq key |
-| `SUPABASE_URL` | your Supabase project URL |
-| `SUPABASE_ANON_KEY` | Supabase anon key (backend) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (server-only) |
-| `VITE_SUPABASE_URL` | the same project URL (frontend bundle) |
-| `VITE_SUPABASE_ANON_KEY` | the same anon key (frontend bundle) || `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
+| `KINDE_DOMAIN` | your Kinde domain, e.g. `https://yourbusiness.kinde.com` |
+| `KINDE_CLIENT_ID` | *(recommended)* the same client id; enables the cross-app `azp` check |
+| `KINDE_AUDIENCE` | *(optional)* API audience if you created and bound one in Kinde |
+| `VITE_KINDE_DOMAIN` | the same Kinde domain (frontend bundle) |
+| `VITE_KINDE_CLIENT_ID` | the same client id (frontend bundle) |
+| `VITE_KINDE_AUDIENCE` | *(optional)* API audience (frontend bundle) |
+| `VITE_KINDE_REDIRECT_URI` | `https://<your-app>.onrender.com/auth/callback` |
+| `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
 | `GOOGLE_HEALTH_CLIENT_SECRET` | *(optional)* your Google OAuth client secret |
 | `GOOGLE_HEALTH_REDIRECT_URI` | *(optional)* `https://<your-app>.onrender.com/dashboard` |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
 > **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable (the rest of the app works).
 
-> **Important:** The Supabase anon key is embedded in the frontend bundle, so it's public by design. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the frontend.
+> **Important:** The Kinde client id is embedded in the frontend bundle, so it is public by design. This SPA app does not use a Kinde client secret; never put one in the frontend. The backend verifies access tokens against Kinde's public JWKS, so no secret is required there either.
 
 ---
 
-## 5. Supabase auth setup
+## 5. Kinde auth setup
 
-1. Create a free Supabase project (or reuse an existing one).
-2. Project Settings → **API** → copy:
-   - **Project URL** → `SUPABASE_URL` **and** `VITE_SUPABASE_URL`
-   - **anon public key** → `SUPABASE_ANON_KEY` **and** `VITE_SUPABASE_ANON_KEY`
-   - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` (server only)
-3. Authentication → **Providers** → enable **Email** (email/password). Disable email confirmation if you want instant sign-in for a demo.
-4. Authentication → **URL Configuration** → add `https://<your-app>.onrender.com` as the Site URL / redirect.
-5. Build the frontend **after** setting the `VITE_*` vars — Vite embeds them at build time.
+1. Create a free Kinde account at [kinde.com](https://kinde.com) and a business/environment. You get a `yourbusiness.kinde.com` domain automatically — no custom domain or card needed.
+2. In the Kinde dashboard, go to **Settings → Applications → Add application** and choose the **React / SPA** type.
+3. Copy:
+   - **Domain** → `KINDE_DOMAIN` **and** `VITE_KINDE_DOMAIN` (prefix with `https://`)
+   - **Client ID** → `KINDE_CLIENT_ID` **and** `VITE_KINDE_CLIENT_ID`
+4. Under **Allowed callback URLs**, add:
+   - `http://localhost:3000/auth/callback` (local dev)
+   - `https://<your-app>.onrender.com/auth/callback` (production)
+5. Under **Allowed logout URLs**, add `https://<your-app>.onrender.com/` and `http://localhost:3000/`.
+6. Under **Authentication → Password**, enable email/password (or social login). For a demo you can disable email verification so sign-in is instant.
+7. *(Optional)* Create an **API** in Kinde and set `KINDE_AUDIENCE` / `VITE_KINDE_AUDIENCE`. Without a custom audience, the backend accepts the client id as the token audience.
+8. Build the frontend **after** setting the `VITE_*` vars — Vite embeds them at build time.
 
-> Supabase's free tier includes 50k monthly active users. No custom domain is required for production auth. Free projects pause after ~1 week of inactivity, so keep the app warm (see UptimeRobot below) or upgrade.
+> The Kinde free tier includes **10,500 MAU**, one production and one development environment, MFA, and hosted sign-in. It does not pause like a free Supabase project.
+>
+> Because there is no custom domain by default, the React SDK is configured with `useInsecureForRefreshToken` (localStorage refresh token) so sessions survive page reloads. Set `VITE_KINDE_USE_INSECURE_REFRESH_TOKEN=false` only if you attach a custom domain.
 >
 > ⚠️ No free auth provider includes a HIPAA BAA. Do not store real PHI in a free-tier deployment.
 
@@ -123,7 +132,7 @@ After the service deploys:
 1. **Health check**: `GET https://<your-app>.onrender.com/api/healthz` → `{"status":"ok"}`.
 2. **Homepage**: `https://<your-app>.onrender.com/` → the React SPA loads.
 3. **Static SPA routes**: `/chat`, `/dashboard`, `/about`, etc. return the SPA (HTTP 200) thanks to the `/*/*` fallback — **not** 404.
-4. **Auth**: sign up / sign in works against Supabase.
+4. **Auth**: the "Sign in" / "Create account" buttons redirect to Kinde's hosted page, then back to `/auth/callback` and into `/chat`.
 5. **Chat**: send a text message — streams via `openai/gpt-oss-120b`.
 6. **Image**: upload a photo — vision analysis streams via `qwen/qwen3.6-27b`.
 7. **Dashboard/Medical History**: chat symptoms → they appear under Active Conditions → the **Solved** button moves them to Past (backed by the `resolved_conditions` table).
@@ -169,7 +178,8 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 |---|---|
 | `healthz` not OK | `NODE_ENV`/`PORT` missing, or `DATABASE_URL` not set / unreachable. Check Render logs. |
 | Blank SPA / assets 404 | Frontend not built → confirm `pnpm run build` produced `artifacts/medical-ai/dist/public`. Set `BASE_PATH=/`. |
-| Sign-in redirect loop | Supabase Site URL / redirect URLs do not include the Render domain. Update Authentication → URL Configuration. |
+| Sign-in redirect loop | Kinde **Allowed callback URLs** do not include `https://<your-app>.onrender.com/auth/callback`. Add it (and the logout URL) in the Kinde dashboard. |
+| 401 on every `/api/*` call | `KINDE_DOMAIN` missing/wrong on the backend, or an audience mismatch. If you set `KINDE_AUDIENCE`, also set the matching `VITE_KINDE_AUDIENCE` and bind that API audience in Kinde. Most apps should leave both unset. |
 | Chat returns errors | `GROQ_API_KEY` missing/expired, or free-tier rate limit (30 RPM on GPT-OSS). Retry. |
 | Image analysis fails | Vision needs `qwen/qwen3.6-27b`; confirm the model ID is current on Groq (vision models change frequently). |
 | Cold-sleep on first click | Normal if UptimeRobot not set up yet. Add the 5-min monitor. |
@@ -182,6 +192,6 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 - **Render** Web Service (free) — limited by 750 instance-hrs/mo (one service fits).
 - **Neon** free Postgres — storage/limits fine.
 - **Groq** free — generous developer-plan rate limits; ~10 users fine.
-- **Supabase** free — 50k MAU (pauses after ~1 week idle).
+- **Kinde** free — 10,500 MAU (no pausing, no custom domain needed).
 - **UptimeRobot** free — 50 monitors.
 - **Total: $0/mo.**

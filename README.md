@@ -9,7 +9,7 @@
 [![Express](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express)](https://expressjs.com)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org)
 [![Groq](https://img.shields.io/badge/Groq-LLM-F55036?style=flat-square&logo=groq)](https://groq.com)
-[![Supabase](https://img.shields.io/badge/Supabase-Auth-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com)
+[![Kinde](https://img.shields.io/badge/Kinde-Auth-7C3AED?style=flat-square)](https://kinde.com)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 **An end-to-end AI healthcare SaaS** — streaming symptom consultations, image analysis, medical history, health dashboards, safety guardrails, and clinician tooling.
@@ -68,7 +68,7 @@ MediBot-Core/
 │   │   ├── src/
 │   │   │   ├── pages/           # Home, Chat, Dashboard, About, Clinician, Documents, RAG admin
 │   │   │   ├── components/      # chat/, dashboard/, clinician/, safety/, observability/, documents/, ui/
-│   │   │   └── App.tsx          # AuthProvider (Supabase) + ErrorBoundary + AnimatedRouter
+│   │   │   └── App.tsx          # AuthProvider (Kinde) + ErrorBoundary + AnimatedRouter
 │   │   └── vite.config.ts       # build.outDir = dist/public, base = BASE_PATH
 │   └── api-server/          # Express 5 backend (bundled to dist/index.mjs)
 │       ├── src/
@@ -79,7 +79,7 @@ MediBot-Core/
 ├── lib/
 │   └── db/                  # Drizzle ORM schema + migrations
 ├── start_dev.ps1            # Windows dev launcher (API :5000, frontend :3000)
-├── DEPLOY.md                # Free deployment guide (Render + Neon + Groq + Supabase)
+├── DEPLOY.md                # Free deployment guide (Render + Neon + Groq + Kinde)
 └── pnpm-workspace.yaml      # Workspace + supply-chain pinning (minimumReleaseAge)
 ```
 
@@ -88,7 +88,7 @@ MediBot-Core/
 ```
 Browser (React SPA served by Express)
     │
-    ├── /api/*              → Express API (auth via Supabase JWT)
+    ├── /api/*              → Express API (auth via Kinde access token)
     │                         ├── PostgreSQL (Neon, Drizzle ORM)
     │                         └── Groq LLMs (streaming SSE)
 ```
@@ -115,14 +115,14 @@ Browser (React SPA served by Express)
 | Recharts | Charts |
 | Wouter | Client-side routing |
 | TanStack Query | Server state |
-| Supabase Auth (`@supabase/supabase-js`) | Email/password auth + session |
+| Kinde Auth (`@kinde-oss/kinde-auth-react`) | Hosted sign-in/sign-up + session |
 
 ### Backend
 | Package | Purpose |
 |---|---|
 | Node 24 + Express 5 | HTTP API |
 | Drizzle ORM | Type-safe PostgreSQL |
-| Supabase JWT | Bearer-token auth middleware |
+| Kinde JWT + `jose` JWKS | Bearer-token auth middleware |
 | pino + pino-http | Structured logging |
 | zod | Runtime validation |
 | SSE | Streaming responses |
@@ -133,7 +133,7 @@ Browser (React SPA served by Express)
 | Render | Hosts API + built SPA (single web service) |
 | Neon | PostgreSQL (free tier, pooled) |
 | Groq | LLM inference |
-| Supabase | Auth (email/password, sessions, admin user lookup) |
+| Kinde | Auth (hosted sign-in, sessions, MFA-ready) |
 
 ---
 
@@ -177,11 +177,13 @@ cd artifacts/api-server && pnpm start
 |---|---|---|
 | `DATABASE_URL` | ✅ | Neon/Postgres connection string |
 | `GROQ_API_KEY` | ✅ | Groq API key (LLM inference) |
-| `SUPABASE_URL` | ✅ | Supabase project URL (backend) |
-| `SUPABASE_ANON_KEY` | ✅ | Supabase anon key (backend token verification) |
-| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Supabase service-role key (server-side admin auth lookups) |
-| `VITE_SUPABASE_URL` | ✅ | Supabase project URL (frontend bundle) |
-| `VITE_SUPABASE_ANON_KEY` | ✅ | Supabase anon key (frontend bundle) |
+| `KINDE_DOMAIN` | ✅ | Kinde environment domain (backend token issuer/JWKS) |
+| `KINDE_CLIENT_ID` | ⬜ | Recommended: rejects tokens issued for other apps in the same Kinde environment |
+| `KINDE_AUDIENCE` | ⬜ | Optional API audience; only set if bound in Kinde |
+| `VITE_KINDE_DOMAIN` | ✅ | Kinde domain (frontend bundle) |
+| `VITE_KINDE_CLIENT_ID` | ✅ | Kinde SPA client id (frontend bundle) |
+| `VITE_KINDE_AUDIENCE` | ⬜ | Optional API audience (frontend bundle) |
+| `VITE_KINDE_REDIRECT_URI` | ⬜ | Callback URL (defaults to `<origin><basePath>/auth/callback`) |
 | `PORT` | ⬜ | API port (default `5000`; Vite dev uses `3000`) |
 | `BASE_PATH` | ⬜ | URL base path (default `/`) |
 | `NODE_ENV` | ⬜ | `development` / `production` |
@@ -193,7 +195,7 @@ cd artifacts/api-server && pnpm start
 | `JSON_BODY_LIMIT` | ⬜ | JSON body limit (default `2mb`) |
 | `FORM_BODY_LIMIT` | ⬜ | Form body limit (default `1mb`) |
 
-> `VITE_*` values are embedded in the frontend bundle at build time, so set them before `pnpm run build`. The anon key is public by design; never expose the service-role key to the frontend.
+> `VITE_*` values are embedded in the frontend bundle at build time, so set them before `pnpm run build`. The Kinde client id is public by design. This SPA app does not use a Kinde client secret; never ship one to the browser.
 
 ---
 
@@ -209,7 +211,7 @@ npx --yes pnpm@11.17.0 install --frozen-lockfile && npx --yes pnpm@11.17.0 run b
 ```
 **Start command:** `node artifacts/api-server/dist/index.mjs`
 
-Push to `main` → Render auto-rebuilds. Full guide with env vars, Supabase production setup, and cold-start mitigation (UptimeRobot): **[DEPLOY.md](./DEPLOY.md)**.
+Push to `main` → Render auto-rebuilds. Full guide with env vars, Kinde production setup, and cold-start mitigation (UptimeRobot): **[DEPLOY.md](./DEPLOY.md)**.
 
 ---
 
@@ -227,7 +229,7 @@ Push to `main` → Render auto-rebuilds. Full guide with env vars, Supabase prod
 | `GET` | `/api/safety/summary` | Safety evaluation summary |
 | `GET` | `/api/wellness/overview` | Wellness score |
 
-All `/api/*` routes require a Supabase session token (except `/api/healthz`).
+All `/api/*` routes require a Kinde session token (except `/api/healthz`).
 
 ---
 
@@ -255,7 +257,7 @@ Verified flows: multimodal streaming, image upload/retrieval, text-only streamin
 
 ## 🔒 Security
 
-- Supabase JWT auth on every `/api/*` route (bearer token verified server-side)
+- Kinde access-token auth on every `/api/*` route (RS256 JWT verified server-side against JWKS)
 - Clinician endpoints require an active `clinician_profiles` row + role checks; patient data is scoped to assignments
 - Clinical safety pipeline blocks dangerous advice before it reaches patients
 - pino logs redact auth headers/query strings

@@ -96,7 +96,7 @@ Then start the API only.
 | `GOOGLE_HEALTH_REDIRECT_URI` | *(optional)* `https://<your-app>.onrender.com/dashboard` |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
-> **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable (the rest of the app works).
+> **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable and answers arrive without sources (the rest of the app works). Google's 768-dim vectors are zero-padded to the 1536-wide pgvector column, so citations work without an OpenAI key.
 
 > **Important:** The Kinde client id is embedded in the frontend bundle, so it is public by design. This SPA app does not use a Kinde client secret; never put one in the frontend. The backend verifies access tokens against Kinde's public JWKS, so no secret is required there either.
 

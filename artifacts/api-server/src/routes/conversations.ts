@@ -606,6 +606,8 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           action: "error",
           reason: "rag_retrieval_error",
           errorName: err instanceof Error ? err.name : "UnknownError",
+          // Safe diagnostic: provider/config errors only, never query text.
+          errorMessage: (err instanceof Error ? err.message : String(err)).slice(0, 300),
         });
       }
     }
@@ -733,6 +735,12 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           "structured_generation",
         );
       } catch (err) {
+        const providerError = err as {
+          name?: string;
+          message?: string;
+          status?: number;
+          code?: string;
+        };
         generation = {
           data: null,
           error: /abort|timeout|timed out/i.test(
@@ -741,6 +749,18 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
             ? "provider_timeout"
             : "provider_error",
         };
+        // Safe diagnostic: provider name/status/code and its message, which
+        // describes limits or auth problems rather than patient content.
+        logSafetyOutcome(req, {
+          stage: "generation",
+          action: "error",
+          reason: generation.error,
+          errorName: providerError.name ?? "UnknownError",
+          providerStatus: providerError.status,
+          providerCode: providerError.code,
+          providerMessage: (providerError.message ?? "").slice(0, 300),
+          model: hasImages ? config.visionModel : config.chatModel,
+        });
       } finally {
         // If our own timeout won the race, make sure the in-flight provider call
         // is cancelled rather than left running in the background.

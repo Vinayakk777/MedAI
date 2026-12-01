@@ -1,17 +1,32 @@
 import { OpenAIEmbeddings } from "@langchain/openai";
+import { EMBEDDING_DIMENSIONS } from "@workspace/db";
 import { EmbeddingProvider } from "../types";
 import { createHash } from "crypto";
+
+/**
+ * The pgvector columns are fixed at `EMBEDDING_DIMENSIONS` (1536). Smaller
+ * providers (Google 768, HuggingFace 384) are zero-padded to that width.
+ *
+ * Padding does not change cosine similarity: the extra dimensions contribute
+ * nothing to the dot product or to either vector's norm, so ranking is
+ * identical to comparing the original vectors.
+ */
+export function padToEmbeddingDimensions(values: number[]): number[] {
+  if (values.length === EMBEDDING_DIMENSIONS) return values;
+  if (values.length > EMBEDDING_DIMENSIONS) return values.slice(0, EMBEDDING_DIMENSIONS);
+  if (values.length === 0) return values;
+  return values.concat(new Array(EMBEDDING_DIMENSIONS - values.length).fill(0));
+}
 
 // ─── Google AI Free Embedding Provider ───
 
 export class GoogleAIEmbedder implements EmbeddingProvider {
   readonly model: string;
-  readonly dimensions = 768;
+  readonly dimensions = EMBEDDING_DIMENSIONS;
   private apiKey: string;
 
   constructor(params?: { apiKey?: string }) {
     this.model = "text-embedding-004";
-    this.dimensions = 768;
     this.apiKey = params?.apiKey ?? process.env.GOOGLE_AI_API_KEY ?? "";
   }
 
@@ -30,7 +45,7 @@ export class GoogleAIEmbedder implements EmbeddingProvider {
       throw new Error(`Google AI embedding failed: ${response.status} ${await response.text()}`);
     }
     const data = await response.json() as any;
-    return data?.embedding?.values ?? [];
+    return padToEmbeddingDimensions(data?.embedding?.values ?? []);
   }
 
   async generateEmbeddings(batch: string[]): Promise<number[][]> {
@@ -49,12 +64,12 @@ export class GoogleAIEmbedder implements EmbeddingProvider {
 
 export class HuggingFaceEmbedder implements EmbeddingProvider {
   readonly model: string;
-  readonly dimensions = 384;
+  readonly dimensions = EMBEDDING_DIMENSIONS;
   private apiUrl: string;
 
   constructor(params?: { model?: string }) {
     this.model = params?.model ?? "sentence-transformers/all-MiniLM-L6-v2";
-    this.dimensions = 384;
+    this.dimensions = EMBEDDING_DIMENSIONS;
     this.apiUrl = `https://api-inference.huggingface.co/pipeline/feature-extraction/${this.model}`;
   }
 
@@ -70,8 +85,12 @@ export class HuggingFaceEmbedder implements EmbeddingProvider {
     }
     const data = await response.json();
     // HF returns flat array or array of arrays; normalize to number[]
-    if (Array.isArray(data) && typeof data[0] === "number") return data;
-    if (Array.isArray(data) && Array.isArray(data[0])) return data[0];
+    if (Array.isArray(data) && typeof data[0] === "number") {
+      return padToEmbeddingDimensions(data);
+    }
+    if (Array.isArray(data) && Array.isArray(data[0])) {
+      return padToEmbeddingDimensions(data[0]);
+    }
     return [];
   }
 
@@ -217,7 +236,7 @@ export function createEmbedder(): EmbeddingProvider {
   }
   // Priority 2: Google AI (free, no credit card needed)
   if (process.env.GOOGLE_AI_API_KEY) {
-    console.log("[embedder] Using Google AI embeddings (768-dim)");
+    console.log("[embedder] Using Google AI embeddings (768-dim, padded to 1536)");
     const inner = new GoogleAIEmbedder({ apiKey: process.env.GOOGLE_AI_API_KEY });
     return new CachedEmbedder(inner);
   }

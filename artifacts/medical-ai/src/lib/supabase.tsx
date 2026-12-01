@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { installAuthenticatedFetch } from "./api";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -67,6 +69,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setUser(null);
+  }, []);
+
+  useEffect(() => {
+    installAuthenticatedFetch();
+
+    // Let the generated API client attach the Supabase access token to every
+    // request. Raw `fetch` callers are covered by `installAuthenticatedFetch`.
+    setAuthTokenGetter(async () => {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
+    });
+    return () => setAuthTokenGetter(null);
   }, []);
 
   useEffect(() => {

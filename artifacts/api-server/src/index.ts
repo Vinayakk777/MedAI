@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { VoiceEngine } from "./lib/voice/voiceEngine";
-import { supabaseAdmin } from "./lib/supabase/server";
+import { getSupabaseAdmin } from "./lib/supabase/server";
 import type { ClientMessage, ServerMessage } from "./lib/voice/types";
 
 const rawPort = process.env["PORT"];
@@ -27,7 +27,7 @@ wss.on("connection", (ws: WebSocket, req) => {
       const authHeader = (req as any).headers?.authorization;
       const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
       if (token) {
-        const { data } = await supabaseAdmin.auth.getUser(token);
+        const { data } = await getSupabaseAdmin().auth.getUser(token);
         userId = data?.user?.id ?? null;
       }
     } catch {

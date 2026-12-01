@@ -17,8 +17,8 @@ vi.mock("@workspace/db", async () => {
 
 vi.mock("drizzle-orm", async () => await import("../helpers/drizzleMock"));
 
-vi.mock("@clerk/express", () => ({
-  getAuth: () => (auth.userId ? { userId: auth.userId } : null),
+vi.mock("../../src/lib/supabase/server", () => ({
+  verifySupabaseToken: async () => auth.userId,
 }));
 
 // Keep uploads out of the repository and make paths deterministic.

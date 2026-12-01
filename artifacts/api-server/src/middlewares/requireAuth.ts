@@ -18,7 +18,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
 
   (async () => {
-    const userId = await verifySupabaseToken(req.headers.authorization);
+    const userId = await verifySupabaseToken(req.headers?.authorization);
     if (!userId) {
       res.status(401).json({ error: "Unauthorized" });
       return;

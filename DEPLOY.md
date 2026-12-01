@@ -141,11 +141,29 @@ After the service deploys:
 
 ## 7. Database note (Neon)
 
-The production DB already has the schema pushed (including the new `resolved_conditions` table). If you ever switch to a **new** Neon project, run the migration once:
+The app's tables are created with Drizzle. On a DB that predates a feature, the
+API returns 500s such as `column "kind" of relation "chat_attachments" does not
+exist` (attachment uploads). Apply the idempotent catch-up migration once:
 
 ```bash
 # from this repo, with DATABASE_URL set:
+node lib/db/migrations/run_schema_catchup.mjs
+```
+
+It only adds missing columns/tables/indexes and is safe to re-run. Then verify
+there is nothing left to change:
+
+```bash
 pnpm --filter @workspace/db run push
+```
+
+When switching to a **new** Neon project, the same `push` is enough.
+
+You can also make deploys self-heal by appending the migration to the Render
+**Build Command**:
+
+```
+npx --yes pnpm@11.17.0 install --frozen-lockfile && npx --yes pnpm@11.17.0 run build && node lib/db/migrations/run_schema_catchup.mjs
 ```
 
 Keep the free Neon branch/branching simple; pooler recommended for the free tier connection limits.

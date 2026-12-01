@@ -15,8 +15,8 @@ vi.mock("@workspace/db", async () => {
 
 vi.mock("drizzle-orm", async () => await import("../helpers/drizzleMock"));
 
-vi.mock("../../src/lib/supabase/server", () => ({
-  verifySupabaseToken: async () => auth.userId,
+vi.mock("../../src/lib/auth/kinde", () => ({
+  verifyKindeToken: async () => auth.userId,
 }));
 
 const llmMock = vi.hoisted(() => ({

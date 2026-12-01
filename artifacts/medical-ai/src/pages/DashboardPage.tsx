@@ -7,7 +7,7 @@ import {
   Bell, Sun, Moon, Menu, X, MessageSquare, LogOut, Settings, UserRound,
   HeartPulse, Clock, Ambulance, Brain, Target, ShieldCheck,
 } from "lucide-react";
-import { useAuth, type AuthUser } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 import { ProfileModal } from "@/components/profile/ProfileModal";
 import { HealthOverviewCards } from "@/components/dashboard/HealthOverviewCards";
 import { HealthTrendsChart } from "@/components/dashboard/HealthTrendsChart";
@@ -71,7 +71,7 @@ const sectionRefs: Record<string, string> = {
 
 function DashUserNav() {
   const { user } = useAuth();
-  const { signOut: supabaseSignOut } = useAuth();
+  const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -155,7 +155,7 @@ function DashUserNav() {
             </div>
             <div className="border-t border-white/5 py-1">
               <button
-                onClick={async () => { await supabaseSignOut(); }}
+                onClick={async () => { await signOut(); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/8 transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />

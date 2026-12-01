@@ -7,7 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { FloatingSupportWidget } from "@/components/ui/FloatingSupportWidget";
-import { AuthProvider, useAuth } from "@/lib/supabase";
+import { AuthProvider, useAuth } from "@/lib/auth";
 import { ClinicianGate } from "@/components/clinician/ClinicianGate";
 
 const HomePage      = lazy(() => import("@/pages/HomePage"));
@@ -16,6 +16,7 @@ const AboutPage     = lazy(() => import("@/pages/AboutPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const SignInPage    = lazy(() => import("@/pages/SignInPage"));
 const SignUpPage    = lazy(() => import("@/pages/SignUpPage"));
+const AuthCallbackPage = lazy(() => import("@/pages/AuthCallbackPage"));
 const NotFound      = lazy(() => import("@/pages/not-found"));
 const ClinicianPortalPage = lazy(() => import("@/pages/ClinicianPortalPage"));
 const DocumentsPage = lazy(() => import("@/pages/DocumentsPage"));
@@ -95,6 +96,7 @@ function AnimatedRouter() {
         <Route path="/" component={HomeRedirect} />
         <Route path="/sign-in/*?" component={SignInPage} />
         <Route path="/sign-up/*?" component={SignUpPage} />
+        <Route path="/auth/callback" component={AuthCallbackPage} />
         <Route path="/chat" component={ProtectedChat} />
         <Route path="/dashboard" component={ProtectedDashboard} />
         <Route path="/about" component={AboutPage} />

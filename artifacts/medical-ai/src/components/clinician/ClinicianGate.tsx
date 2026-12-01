@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { AlertTriangle, ArrowLeft, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 
 export type ClinicianProfile = {
   id: string;

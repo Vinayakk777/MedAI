@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { VoiceEngine } from "./lib/voice/voiceEngine";
-import { getSupabaseAdmin } from "./lib/supabase/server";
+import { verifyKindeToken } from "./lib/auth/kinde";
 import type { ClientMessage, ServerMessage } from "./lib/voice/types";
 
 const rawPort = process.env["PORT"];
@@ -25,10 +25,13 @@ wss.on("connection", (ws: WebSocket, req) => {
   (async () => {
     try {
       const authHeader = (req as any).headers?.authorization;
-      const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+      const headerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+      // Browsers cannot set an Authorization header on a WebSocket handshake,
+      // so allow the access token as a query parameter as well.
+      const url = new URL(req.url ?? "", "http://localhost");
+      const token = headerToken ?? url.searchParams.get("token");
       if (token) {
-        const { data } = await getSupabaseAdmin().auth.getUser(token);
-        userId = data?.user?.id ?? null;
+        userId = await verifyKindeToken(`Bearer ${token}`);
       }
     } catch {
       // Will handle via start_session message

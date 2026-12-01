@@ -1,24 +1,8 @@
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Camera, Save, Loader2 } from "lucide-react";
-import { useAuth, type AuthUser, supabase } from "@/lib/supabase";
+import { X, Loader2, ExternalLink, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-
-function capitalize(s: string) {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : "";
-}
-
-function nameFromEmail(email: string): { firstName: string; lastName: string } {
-  const local = email.split("@")[0];
-  const parts = local.split(/[._\-+]/).filter(Boolean);
-  if (parts.length >= 2) {
-    return {
-      firstName: capitalize(parts[0]),
-      lastName: capitalize(parts.slice(1).join(" ")),
-    };
-  }
-  return { firstName: capitalize(local), lastName: "" };
-}
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -26,68 +10,33 @@ interface ProfileModalProps {
 }
 
 export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
-  const { user } = useAuth();
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const { user, openAccountPortal } = useAuth();
+  const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (isOpen && user) {
-      const email = user.emailAddresses?.[0]?.emailAddress ?? "";
-      const derived = nameFromEmail(email);
-      setFirstName(user.firstName ?? derived.firstName);
-      setLastName(user.lastName ?? derived.lastName);
-      setError(null);
-      setSuccess(false);
-    }
-  }, [isOpen, user]);
 
   const email = user?.emailAddresses?.[0]?.emailAddress ?? "";
+  const displayName = user?.fullName || [user?.firstName, user?.lastName].filter(Boolean).join(" ");
   const avatarInitials =
-    [firstName[0], lastName[0]].filter(Boolean).join("").toUpperCase() ||
+    [user?.firstName?.[0], user?.lastName?.[0]].filter(Boolean).join("").toUpperCase() ||
     email[0]?.toUpperCase() ||
     "U";
 
-  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !user) return;
-    setUploadingPhoto(true);
+  const handleManageAccount = async () => {
+    setOpening(true);
     setError(null);
     try {
-      const { error: err } = await supabase.storage.from("avatars").upload(`avatars/${user.id}`, file, { upsert: true });
-      if (err) throw err;
-      const { data } = supabase.storage.from("avatars").getPublicUrl(`avatars/${user.id}`);
-      await supabase.auth.updateUser({ data: { avatar_url: data.publicUrl } });
+      await openAccountPortal();
+      onClose();
     } catch {
-      setError("Failed to upload photo. Please try again.");
+      setError("Could not open the account portal. Try again from the sign-in page.");
     } finally {
-      setUploadingPhoto(false);
-      if (fileRef.current) fileRef.current.value = "";
+      setOpening(false);
     }
   };
 
-  const handleSave = async () => {
-    if (!user) return;
-    setSaving(true);
+  const handleClose = () => {
     setError(null);
-    try {
-      await supabase.auth.updateUser({
-        data: { first_name: firstName.trim(), last_name: lastName.trim() },
-      });
-      setSuccess(true);
-      setTimeout(() => {
-        setSuccess(false);
-        onClose();
-      }, 900);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save. Please try again.");
-    } finally {
-      setSaving(false);
-    }
+    onClose();
   };
 
   return (
@@ -98,7 +47,7 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={handleClose}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200]"
           />
           <motion.div
@@ -111,9 +60,9 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
             <div className="pointer-events-auto w-full max-w-md bg-card rounded-2xl border border-white/8 shadow-[0_32px_80px_rgba(0,0,0,0.6)] overflow-hidden">
               {/* Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b border-white/5">
-                <h2 className="text-base font-semibold text-foreground">Edit Profile</h2>
+                <h2 className="text-base font-semibold text-foreground">Your profile</h2>
                 <button
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
                 >
                   <X className="w-4 h-4" />
@@ -122,73 +71,33 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
 
               {/* Body */}
               <div className="px-6 py-6 space-y-5">
-                {/* Avatar upload */}
-                <div className="flex flex-col items-center gap-2">
-                  <button
-                    onClick={() => fileRef.current?.click()}
-                    className="relative group rounded-full"
-                    disabled={uploadingPhoto}
-                    aria-label="Change profile photo"
-                  >
-                    {user?.imageUrl ? (
-                      <img
-                        src={user.imageUrl}
-                        alt=""
-                        className="w-20 h-20 rounded-full object-cover ring-4 ring-primary/20"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 rounded-full bg-primary/20 border-2 border-primary/30 flex items-center justify-center text-primary text-2xl font-bold">
-                        {avatarInitials}
-                      </div>
-                    )}
-                    <div className="absolute inset-0 rounded-full bg-black/55 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      {uploadingPhoto ? (
-                        <Loader2 className="w-5 h-5 text-white animate-spin" />
-                      ) : (
-                        <Camera className="w-5 h-5 text-white" />
-                      )}
+                <div className="flex flex-col items-center gap-3">
+                  {user?.imageUrl ? (
+                    <img
+                      src={user.imageUrl}
+                      alt=""
+                      className="w-20 h-20 rounded-full object-cover ring-4 ring-primary/20"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 rounded-full bg-primary/20 border-2 border-primary/30 flex items-center justify-center text-primary text-2xl font-bold">
+                      {avatarInitials}
                     </div>
-                  </button>
-                  <p className="text-xs text-muted-foreground/60">
-                    {uploadingPhoto ? "Uploading…" : "Click to change photo"}
+                  )}
+                  <div className="text-center">
+                    <p className="text-sm font-semibold text-foreground">{displayName || "MedAI user"}</p>
+                    <p className="text-xs text-muted-foreground">{email || "—"}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                    Managed by Kinde
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Your name, email, password and profile photo are managed by the identity
+                    provider. Use the account portal to update them.
                   </p>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handlePhotoChange}
-                  />
-                </div>
-
-                {/* Name fields */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">First name</label>
-                    <input
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      placeholder="First name"
-                      className="w-full px-3 py-2 rounded-xl bg-background border border-white/8 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">Last name</label>
-                    <input
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      placeholder="Last name"
-                      className="w-full px-3 py-2 rounded-xl bg-background border border-white/8 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    />
-                  </div>
-                </div>
-
-                {/* Email (read-only) */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted-foreground">Email</label>
-                  <div className="px-3 py-2 rounded-xl bg-background/40 border border-white/5 text-sm text-muted-foreground select-all">
-                    {email || "—"}
-                  </div>
                 </div>
 
                 {error && (
@@ -203,28 +112,26 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  Cancel
+                  Close
                 </Button>
                 <Button
                   size="sm"
-                  onClick={handleSave}
-                  disabled={saving || success || uploadingPhoto}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground min-w-[110px]"
+                  onClick={() => void handleManageAccount()}
+                  disabled={opening}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
                 >
-                  {saving ? (
+                  {opening ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                      Saving…
+                      Opening…
                     </>
-                  ) : success ? (
-                    "Saved ✓"
                   ) : (
                     <>
-                      <Save className="w-3.5 h-3.5 mr-1.5" />
-                      Save changes
+                      <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                      Manage account
                     </>
                   )}
                 </Button>

@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { getAccessToken } from "./auth-token";
 
 /**
  * Thrown by `apiFetch` for non-2xx responses. Callers can branch on `status`
@@ -16,12 +16,6 @@ export class ApiError extends Error {
   }
 }
 
-/** Current Supabase access token, or null when signed out. */
-export async function getAccessToken(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
-}
-
 async function withAuthHeaders(init: RequestInit = {}): Promise<Headers> {
   const headers = new Headers(init.headers);
   const token = await getAccessToken();
@@ -35,7 +29,7 @@ async function withAuthHeaders(init: RequestInit = {}): Promise<Headers> {
 }
 
 /**
- * `fetch` wrapper that attaches the signed-in user's Supabase JWT and turns
+ * `fetch` wrapper that attaches the signed-in user's Kinde access token and turns
  * non-2xx responses into `ApiError`s. Use this for every authenticated API
  * call so the backend's `requireAuth` middleware can identify the user.
  */
@@ -68,7 +62,7 @@ export async function apiStreamFetch(input: string, init: RequestInit = {}): Pro
 let authenticatedFetchInstalled = false;
 
 /**
- * Adds the Supabase bearer token to same-origin `/api` fetches.
+ * Adds the Kinde bearer token to same-origin `/api` fetches.
  *
  * The app has a lot of existing `fetch("/api/...")` call sites. Patching once
  * keeps every one of them authenticated (including SSE bodies) without

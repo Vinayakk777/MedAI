@@ -133,7 +133,7 @@ export function ClinicianAdmin() {
         >
           <h3 className="text-sm font-semibold text-white">New clinician profile</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Supabase user ID" value={form.userId} onChange={(v) => setForm({ ...form, userId: v })} placeholder="UUID from Authentication → Users" />
+            <Field label="Kinde user ID" value={form.userId} onChange={(v) => setForm({ ...form, userId: v })} placeholder="e.g. kp_1234abcd" />
             <Field label="Full name" value={form.fullName} onChange={(v) => setForm({ ...form, fullName: v })} placeholder="Ada Lovelace" />
             <Field label="Email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} placeholder="doctor@clinic.com" type="email" />
             <div className="space-y-2">
@@ -217,7 +217,7 @@ export function ClinicianAdmin() {
                   <input
                     value={patientUserId}
                     onChange={(e) => setPatientUserId(e.target.value)}
-                    placeholder="Patient Supabase user ID"
+                    placeholder="Patient Kinde user ID"
                     className="flex-1 px-3 py-2 rounded-lg bg-background border border-white/10 text-xs text-white placeholder:text-muted-foreground/40"
                   />
                   <select
@@ -254,9 +254,8 @@ export function ClinicianAdmin() {
       <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 flex gap-3">
         <ShieldCheck className="w-4 h-4 text-cyan-400 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-muted-foreground leading-relaxed">
-          Profiles are keyed to the Supabase Authentication user ID. Copy it from the Supabase
-          dashboard before adding a clinician. Deactivating a profile blocks portal access
-          immediately on the next request.
+          Profiles are keyed to the Kinde user ID. Copy it from the Kinde dashboard before adding a
+          clinician. Deactivating a profile blocks portal access immediately on the next request.
         </p>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { db, clinicianProfilesTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { verifySupabaseToken } from "../lib/supabase/server";
+import { verifyKindeToken } from "../lib/auth/kinde";
 
 export interface AdminRequest extends Request {
   userId: string;
@@ -47,7 +47,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     return;
   }
 
-  const userId = await verifySupabaseToken(req.headers.authorization);
+  const userId = await verifyKindeToken(req.headers.authorization);
   if (!userId) {
     res.status(401).json({ error: "Unauthorized" });
     return;

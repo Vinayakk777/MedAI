@@ -75,6 +75,6 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.2"
+    "@kinde-oss/kinde-auth-react": "^5.14.0"
   }
 }

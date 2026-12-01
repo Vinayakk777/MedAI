@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, PanelLeftClose, PanelLeftOpen, Sparkles, LayoutDashboard, LogOut, UserRound, Sun, Moon, Trash2, Stethoscope } from "lucide-react";
 import { ProfileModal } from "@/components/profile/ProfileModal";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth, type AuthUser } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 import { apiFetch, apiStreamFetch } from "@/lib/api";
 import { ChatSidebar, type ServerConversation } from "@/components/chat/ChatSidebar";
 import { ChatMessage, type Message, type Attachment } from "@/components/chat/ChatMessage";
@@ -66,7 +66,7 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 function ChatUserNav() {
   const { user } = useAuth();
-  const { signOut: supabaseSignOut } = useAuth();
+  const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -150,7 +150,7 @@ function ChatUserNav() {
             </div>
             <div className="border-t border-white/5 py-1">
               <button
-                onClick={async () => { await supabaseSignOut(); setOpen(false); }}
+                onClick={async () => { await signOut(); setOpen(false); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/8 transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />

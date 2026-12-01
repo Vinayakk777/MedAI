@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ userId: "user_123" as string | null }));
 
-vi.mock("../../src/lib/supabase/server", () => ({
-  verifySupabaseToken: async () => auth.userId,
+vi.mock("../../src/lib/auth/kinde", () => ({
+  verifyKindeToken: async () => auth.userId,
 }));
 
 import { requireAuth } from "../../src/middlewares/requireAuth";
@@ -55,7 +55,7 @@ describe("requireAuth", () => {
     expect(req.userId).toBeUndefined();
   });
 
-  it("accepts a verified Supabase user id", async () => {
+  it("accepts a verified Kinde user id", async () => {
     const req: any = {};
     const next = vi.fn();
 

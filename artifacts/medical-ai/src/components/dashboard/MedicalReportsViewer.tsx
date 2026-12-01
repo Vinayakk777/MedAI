@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 import {
   FileText, Download, Printer, Copy, AlertTriangle,
   ChevronDown, ChevronUp, Building2, HeartPulse, Stethoscope,

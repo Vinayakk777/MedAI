@@ -195,8 +195,9 @@ describe("IngestionPipeline.ingestDocument", () => {
       chunkCount: 0,
       error: "no_chunks",
     });
-    const [doc] = fake().getRows("medicalDocuments");
-    expect(doc).toMatchObject({ isIndexed: false, chunkCount: 0 });
+    // An unindexable document is removed rather than left behind: a retained
+    // row would keep its checksum and permanently block re-ingestion.
+    expect(fake().getRows("medicalDocuments")).toHaveLength(0);
     expect(fake().getRows("documentChunks")).toHaveLength(0);
   });
 
@@ -218,8 +219,29 @@ describe("IngestionPipeline.ingestDocument", () => {
       error: "embedding_dimension_mismatch",
     });
     expect(fake().getRows("documentChunks")).toHaveLength(0);
-    const [doc] = fake().getRows("medicalDocuments");
-    expect(doc).toMatchObject({ isIndexed: false, chunkCount: 0 });
+    expect(fake().getRows("medicalDocuments")).toHaveLength(0);
+  });
+
+  it("reports provider embedding failures and removes the orphan document", async () => {
+    const pipeline = new IngestionPipeline(
+      createEmbedder({
+        generateEmbeddings: vi.fn(async () => {
+          throw new Error("Google AI embedding failed: 403 API key not valid");
+        }),
+      }),
+    );
+
+    const result = await pipeline.ingestDocument({
+      title: "Provider down",
+      organization: "Org",
+      content: sampleContent,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("embedding_failed");
+    expect(result.errorDetail).toContain("API key not valid");
+    // The row is removed so the next retry is not blocked by its checksum.
+    expect(fake().getRows("medicalDocuments")).toHaveLength(0);
   });
 
   it("refuses a provider whose declared dimension cannot fit the pgvector column", async () => {

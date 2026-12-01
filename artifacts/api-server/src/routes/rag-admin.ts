@@ -23,6 +23,42 @@ router.get("/rag-admin/health", requireAdmin, async (_req, res) => {
   }
 });
 
+// ─── Embedding provider diagnostic ───
+// Admin-only. Returns the provider/model, the returned vector width, and the
+// provider's error text so a broken key, quota, or retired model can be
+// identified without reading server logs.
+
+router.get("/rag-admin/embedding-check", requireAdmin, async (_req, res) => {
+  const configured = process.env.OPENAI_API_KEY
+    ? "openai"
+    : process.env.GOOGLE_AI_API_KEY
+      ? "google"
+      : "none";
+  try {
+    const embedder = createEmbedder();
+    const started = Date.now();
+    const vector = await embedder.generateEmbedding(
+      "MedAI embedding health check: normal resting heart rate is 60 to 100 bpm.",
+    );
+    res.json({
+      ok: vector.length > 0,
+      configured,
+      provider: embedder.model,
+      declaredDimensions: embedder.dimensions,
+      returnedDimensions: vector.length,
+      latencyMs: Date.now() - started,
+    });
+  } catch (err) {
+    res.json({
+      ok: false,
+      configured,
+      error: (err instanceof Error ? err.message : String(err))
+        .replace(/\s+/g, " ")
+        .slice(0, 500),
+    });
+  }
+});
+
 // ─── Stats ───
 
 router.get("/rag-admin/stats", requireAdmin, async (_req, res) => {
@@ -168,7 +204,14 @@ router.post("/rag-admin/ingest", requireAdmin, async (req, res) => {
     res.json(result);
   } catch (err) {
     (req as any).log?.error?.({ err }, "Document ingestion failed");
-    res.status(500).json({ error: "Ingestion failed" });
+    // Admin-only route: return the provider/database message so a bad key or
+    // missing schema is diagnosable without server log access.
+    res.status(500).json({
+      error: "Ingestion failed",
+      detail: (err instanceof Error ? err.message : String(err))
+        .replace(/\s+/g, " ")
+        .slice(0, 300),
+    });
   }
 });
 

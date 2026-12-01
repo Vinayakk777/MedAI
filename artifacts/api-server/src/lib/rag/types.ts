@@ -247,7 +247,10 @@ export interface IngestionResult {
   title: string;
   chunkCount: number;
   success: boolean;
+  /** Stable machine-readable failure code. */
   error?: string;
+  /** Truncated provider/database message for admin diagnostics. */
+  errorDetail?: string;
 }
 
 // ─── Cache ───

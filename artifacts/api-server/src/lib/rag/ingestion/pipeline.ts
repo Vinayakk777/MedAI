@@ -10,6 +10,12 @@ import { EmbeddingProvider, IngestionResult } from "../types";
 import { getChunker, getAllChunkers } from "./chunkingStrategy";
 import { getActiveProviders, fetchFromProvider } from "../providers/knowledgeSourceProvider";
 
+/** Truncated, single-line error text safe to return to an admin caller. */
+function errorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.replace(/\s+/g, " ").slice(0, 300);
+}
+
 export interface IngestionPipelineOptions {
   chunkerName?: string;
   maxChunkSize?: number;
@@ -98,20 +104,44 @@ export class IngestionPipeline {
       })
       .returning();
 
-    // Chunk
-    const chunks = await chunker.chunk(params.content, {
-      maxChunkSize: params.chunkOptions?.maxChunkSize ?? 1000,
-      chunkOverlap: params.chunkOptions?.chunkOverlap ?? 100,
-    });
+    // Chunk. A chunker failure is reported, not thrown: callers such as live
+    // PubMed ingestion must continue with the next article, and the partially
+    // created document must not be left behind as an unindexable orphan.
+    const removeOrphan = async () => {
+      try {
+        await db
+          .delete(documentChunksTable)
+          .where(eq(documentChunksTable.documentId, doc.id));
+        await db
+          .delete(medicalDocumentsTable)
+          .where(eq(medicalDocumentsTable.id, doc.id));
+      } catch {
+        // best-effort cleanup
+      }
+    };
+
+    let chunks: Awaited<ReturnType<typeof chunker.chunk>>;
+    try {
+      chunks = await chunker.chunk(params.content, {
+        maxChunkSize: params.chunkOptions?.maxChunkSize ?? 1000,
+        chunkOverlap: params.chunkOptions?.chunkOverlap ?? 100,
+      });
+    } catch (err) {
+      await removeOrphan();
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        error: "chunking_failed",
+        errorDetail: errorMessage(err),
+      };
+    }
 
     if (chunks.length === 0) {
-      // An empty document is not indexed. `success: false` keeps admin callers
-      // from reporting it as a completed ingestion.
-      await db.update(medicalDocumentsTable)
-        .set({ isIndexed: false, chunkCount: 0 })
-        .where(eq(medicalDocumentsTable.id, doc.id));
+      await removeOrphan();
       return {
-        documentId: doc.id,
+        documentId: "",
         title: params.title,
         chunkCount: 0,
         success: false,
@@ -119,17 +149,31 @@ export class IngestionPipeline {
       };
     }
 
-    // Generate embeddings in batches
+    // Generate embeddings in batches. Provider failures are the most common
+    // ingestion problem (invalid key, quota, retired model), so surface a
+    // truncated message to admin callers instead of hiding it behind a 500.
     const batchSize = 20;
     const chunkRecords: Array<{ chunk: typeof chunks[0]; embedding: number[] }> = [];
 
-    for (let i = 0; i < chunks.length; i += batchSize) {
-      const batch = chunks.slice(i, i + batchSize);
-      const texts = batch.map((c) => c.content);
-      const embeddings = await this.embedder.generateEmbeddings(texts);
-      for (let j = 0; j < batch.length; j++) {
-        chunkRecords.push({ chunk: batch[j], embedding: embeddings[j] ?? [] });
+    try {
+      for (let i = 0; i < chunks.length; i += batchSize) {
+        const batch = chunks.slice(i, i + batchSize);
+        const texts = batch.map((c) => c.content);
+        const embeddings = await this.embedder.generateEmbeddings(texts);
+        for (let j = 0; j < batch.length; j++) {
+          chunkRecords.push({ chunk: batch[j], embedding: embeddings[j] ?? [] });
+        }
       }
+    } catch (err) {
+      await removeOrphan();
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        error: "embedding_failed",
+        errorDetail: errorMessage(err),
+      };
     }
 
     // Insert chunks with enriched metadata. Every embedding must match both the
@@ -140,7 +184,19 @@ export class IngestionPipeline {
         r.embedding.length === this.embedder.dimensions &&
         r.embedding.length === EMBEDDING_DIMENSIONS,
     );
-    if (validRecords.length > 0) {
+    if (validRecords.length === 0) {
+      await removeOrphan();
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        error: "embedding_dimension_mismatch",
+        errorDetail: `provider=${this.embedder.model} dims=${this.embedder.dimensions} expected=${EMBEDDING_DIMENSIONS}`,
+      };
+    }
+
+    try {
       await db.insert(documentChunksTable).values(
         validRecords.map((r) => ({
           documentId: doc.id,
@@ -165,6 +221,15 @@ export class IngestionPipeline {
           tags: params.tags ?? [],
         })),
       );
+    } catch (err) {
+      await removeOrphan();
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        error: `chunk_persist_failed: ${errorMessage(err)}`,
+      };
     }
 
     // Update document. Only a document whose every chunk was persisted counts

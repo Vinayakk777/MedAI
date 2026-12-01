@@ -32,14 +32,31 @@ interface PubMedArticle {
 
 // ─── Check if article already exists ───
 
+/**
+ * A previously failed ingestion leaves an unindexed document behind, and the
+ * checksum would otherwise make the article look "already handled" forever.
+ * Those rows are cleared so the next query can retry the same article.
+ */
 async function articleExists(pmcid: string): Promise<boolean> {
   const checksum = `pmcid:${pmcid}`;
   const [existing] = await db
-    .select({ id: medicalDocumentsTable.id })
+    .select({
+      id: medicalDocumentsTable.id,
+      isIndexed: medicalDocumentsTable.isIndexed,
+      chunkCount: medicalDocumentsTable.chunkCount,
+    })
     .from(medicalDocumentsTable)
     .where(eq(medicalDocumentsTable.checksum, checksum))
     .limit(1);
-  return !!existing;
+  if (!existing) return false;
+  if (existing.isIndexed || (existing.chunkCount ?? 0) > 0) return true;
+
+  // Stale, unusable row from an earlier failed run.
+  await db
+    .delete(medicalDocumentsTable)
+    .where(eq(medicalDocumentsTable.id, existing.id))
+    .catch(() => undefined);
+  return false;
 }
 
 // ─── Search PubMed Central ───
@@ -121,27 +138,45 @@ async function ingestArticle(article: PubMedArticle): Promise<boolean> {
   // Dedup check
   if (await articleExists(article.pmcid)) return false;
 
-  const pipeline = new IngestionPipeline(createEmbedder());
-  const result = await pipeline.ingestDocument({
-    title: article.title,
-    organization: "PubMed Central",
-    content: article.content || article.title,
-    documentType: "medical_article",
-    publicationDate: article.pubDate ? new Date(article.pubDate) : undefined,
-    author: article.authors.join(", "),
-    tags: [article.journal, "pubmed", "live-search"],
-    url: article.sourceUrl,
-    metadata: {
-      pmcid: article.pmcid,
-      journal: article.journal,
-      authors: article.authors,
-      sourceUrl: article.sourceUrl,
-      ingestedVia: "live-search",
-    },
-    chunkerName: "recursive_character",
-  });
+  try {
+    const pipeline = new IngestionPipeline(createEmbedder());
+    const result = await pipeline.ingestDocument({
+      title: article.title,
+      organization: "PubMed Central",
+      content: article.content || article.title,
+      documentType: "medical_article",
+      publicationDate: article.pubDate ? new Date(article.pubDate) : undefined,
+      author: article.authors.join(", "),
+      tags: [article.journal, "pubmed", "live-search"],
+      url: article.sourceUrl,
+      metadata: {
+        pmcid: article.pmcid,
+        journal: article.journal,
+        authors: article.authors,
+        sourceUrl: article.sourceUrl,
+        ingestedVia: "live-search",
+      },
+      chunkerName: "recursive_character",
+    });
 
-  return result.success;
+    if (!result.success) {
+      console.warn(
+        `[pubmed-live] Ingestion failed for PMC${article.pmcid}: ${result.error}${
+          result.errorDetail ? ` — ${result.errorDetail}` : ""
+        }`,
+      );
+    }
+    return result.success;
+  } catch (err) {
+    // One broken article (or a missing embedding provider) must not abort the
+    // whole batch; the next query retries it.
+    console.warn(
+      `[pubmed-live] Ingestion threw for PMC${article.pmcid}: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+    return false;
+  }
 }
 
 // ─── Main: Live search + ingest ───

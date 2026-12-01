@@ -1,7 +1,9 @@
 import { lazy, Suspense } from "react";
-import { Switch, Route, useRoute, Link, useLocation } from "wouter";
-import { motion } from "framer-motion";
-import { Stethoscope, ArrowLeft, Users, Brain, FileText, Activity, Bell, ArrowRight, Download, Calendar } from "lucide-react";
+import { Switch, Route, useLocation, Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { Stethoscope, ArrowLeft, Users, Brain, FileText, Activity, Bell, ArrowRight, Download, Calendar, UserCog } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import type { ClinicianProfile } from "@/components/clinician/ClinicianGate";
 
 const ClinicianDashboard = lazy(() => import("@/components/clinician/ClinicianDashboard").then(m => ({ default: m.ClinicianDashboard })));
 const PatientMedicalRecord = lazy(() => import("@/components/clinician/PatientMedicalRecord").then(m => ({ default: m.PatientMedicalRecord })));
@@ -12,8 +14,9 @@ const ReferralManager = lazy(() => import("@/components/clinician/ReferralManage
 const AlertCenter = lazy(() => import("@/components/clinician/AlertCenter").then(m => ({ default: m.AlertCenter })));
 const FHIRExportPanel = lazy(() => import("@/components/clinician/FHIRExportPanel").then(m => ({ default: m.FHIRExportPanel })));
 const MedicalTimeline = lazy(() => import("@/components/clinician/MedicalTimeline").then(m => ({ default: m.MedicalTimeline })));
+const ClinicianAdmin = lazy(() => import("@/components/clinician/ClinicianAdmin").then(m => ({ default: m.ClinicianAdmin })));
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { path: "/clinician", label: "Dashboard", icon: Stethoscope },
   { path: "/clinician/patients", label: "Patients", icon: Users },
   { path: "/clinician/consultations", label: "Reviews", icon: Brain },
@@ -32,6 +35,16 @@ function PageLoader() {
 export default function ClinicianPortalPage() {
   const [location] = useLocation();
 
+  const { data: profile } = useQuery<ClinicianProfile>({
+    queryKey: ["clinician", "profile"],
+    queryFn: () => apiFetch("/api/clinician/profile"),
+  });
+
+  const navItems =
+    profile?.role === "admin"
+      ? [...BASE_NAV_ITEMS, { path: "/clinician/admin", label: "Manage Clinicians", icon: UserCog }]
+      : BASE_NAV_ITEMS;
+
   return (
     <div className="min-h-screen bg-background flex">
       {/* Sidebar */}
@@ -41,7 +54,7 @@ export default function ClinicianPortalPage() {
           <span className="font-bold text-sm text-white">Clinician Portal</span>
         </div>
         <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = location === item.path || (item.path !== "/clinician" && location.startsWith(item.path));
             return (
@@ -52,7 +65,16 @@ export default function ClinicianPortalPage() {
             );
           })}
         </nav>
-        <div className="p-3 border-t border-white/5">
+        <div className="p-3 border-t border-white/5 space-y-1">
+          {profile && (
+            <p className="px-3 pb-1 text-[10px] text-muted-foreground truncate">
+              {profile.title} {profile.fullName}
+            </p>
+          )}
+          <Link href="/chat"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-muted-foreground hover:text-white hover:bg-white/[0.04] transition-colors">
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Assistant
+          </Link>
           <Link href="/dashboard"
             className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-muted-foreground hover:text-white hover:bg-white/[0.04] transition-colors">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
@@ -73,6 +95,7 @@ export default function ClinicianPortalPage() {
             <Route path="/clinician/alerts" component={AlertCenter} />
             <Route path="/clinician/timeline" component={MedicalTimeline} />
             <Route path="/clinician/fhir-export" component={FHIRExportPanel} />
+            <Route path="/clinician/admin" component={ClinicianAdmin} />
             <Route>
               <div className="p-6 text-muted-foreground">Select a section from the sidebar.</div>
             </Route>

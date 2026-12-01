@@ -34,7 +34,10 @@ export class ClinicianService {
     return profile || null;
   }
 
-  async updateProfile(userId: string, updates: Partial<ClinicianProfileData>): Promise<void> {
+  async updateProfile(
+    userId: string,
+    updates: Partial<ClinicianProfileData> & { isActive?: boolean },
+  ): Promise<void> {
     await db.update(clinicianProfilesTable)
       .set({ ...updates, updatedAt: new Date() })
       .where(eq(clinicianProfilesTable.userId, userId));

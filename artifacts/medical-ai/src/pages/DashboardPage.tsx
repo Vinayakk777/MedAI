@@ -137,6 +137,14 @@ function DashUserNav() {
                 <MessageSquare className="w-3.5 h-3.5" />
                 Chat
               </Link>
+              <Link
+                href="/clinician"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-white/4 transition-colors"
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                Clinician Portal
+              </Link>
               <button
                 onClick={() => { setOpen(false); setShowProfile(true); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-white/4 transition-colors"

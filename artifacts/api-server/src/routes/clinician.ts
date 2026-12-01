@@ -662,6 +662,56 @@ router.get("/clinician/admin/audit-logs/patient/:patientUserId", requireAuth, re
 });
 
 // ─────────────────────────────────────────────
+//  FIRST-RUN BOOTSTRAP
+// ─────────────────────────────────────────────
+
+/**
+ * Lets the very first authenticated user claim the admin account when no
+ * clinician profiles exist yet. Once any profile exists this closes forever,
+ * so it cannot be used to escalate an existing deployment.
+ */
+router.get("/clinician/bootstrap/status", requireAuth, async (_req, res) => {
+  try {
+    const [row] = await db.select({ count: count() }).from(clinicianProfilesTable);
+    res.json({ canBootstrap: Number(row.count) === 0 });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.post("/clinician/bootstrap", requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const [row] = await db.select({ count: count() }).from(clinicianProfilesTable);
+    if (Number(row.count) > 0) {
+      res.status(409).json({ error: "Clinician profiles already exist" });
+      return;
+    }
+
+    const fullName = String(req.body?.fullName ?? "").trim();
+    if (!fullName) {
+      res.status(400).json({ error: "fullName is required" });
+      return;
+    }
+
+    const id = await clinicianService.createProfile({
+      userId: req.userId,
+      role: "admin",
+      fullName,
+      email: req.body?.email,
+      title: req.body?.title || "Dr.",
+      specialty: req.body?.specialty,
+      licenseNumber: req.body?.licenseNumber,
+      department: req.body?.department,
+      phone: req.body?.phone,
+    });
+
+    res.status(201).json({ id, role: "admin" });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ─────────────────────────────────────────────
 //  ADMIN: CLINICIAN MANAGEMENT
 // ─────────────────────────────────────────────
 

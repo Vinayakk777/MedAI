@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { FloatingSupportWidget } from "@/components/ui/FloatingSupportWidget";
 import { AuthProvider, useAuth } from "@/lib/supabase";
+import { ClinicianGate } from "@/components/clinician/ClinicianGate";
 
 const HomePage      = lazy(() => import("@/pages/HomePage"));
 const ChatPage      = lazy(() => import("@/pages/ChatPage"));
@@ -77,6 +78,14 @@ function ProtectedDashboard() {
   );
 }
 
+function ProtectedClinicianPortal() {
+  return (
+    <ClinicianGate>
+      <ClinicianPortalPage />
+    </ClinicianGate>
+  );
+}
+
 function AnimatedRouter() {
   const [location] = useLocation();
 
@@ -89,7 +98,7 @@ function AnimatedRouter() {
         <Route path="/chat" component={ProtectedChat} />
         <Route path="/dashboard" component={ProtectedDashboard} />
         <Route path="/about" component={AboutPage} />
-        <Route path="/clinician/*?" component={ClinicianPortalPage} />
+        <Route path="/clinician/*?" component={ProtectedClinicianPortal} />
         <Route path="/documents" component={DocumentsPage} />
         <Route path="/rag-admin" component={RagAdminPage} />
         <Route component={NotFound} />

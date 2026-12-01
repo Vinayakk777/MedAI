@@ -124,7 +124,8 @@ export function Navbar() {
   const navLinks = [
     { name: "Home", path: "/" },
     { name: "Dashboard", path: "/dashboard" },
-    { name: "Chat", path: "/chat" },
+    { name: "Assistant", path: "/chat" },
+    ...(user ? [{ name: "Clinician", path: "/clinician" }] : []),
     { name: "About", path: "/about" },
   ];
 

@@ -4,6 +4,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { VoiceEngine } from "./lib/voice/voiceEngine";
 import { verifyKindeToken } from "./lib/auth/kinde";
+import { runSchemaCatchupIfEnabled } from "./lib/db/runSchemaCatchup";
 import type { ClientMessage, ServerMessage } from "./lib/voice/types";
 
 const rawPort = process.env["PORT"];
@@ -107,6 +108,10 @@ wss.on("connection", (ws: WebSocket, req) => {
   });
 });
 
-server.listen(port, () => {
-  logger.info({ port }, "Server listening (HTTP + WebSocket)");
+// Apply the idempotent schema catch-up (when enabled) before accepting
+// traffic, so a fresh deploy cannot serve requests against a stale schema.
+void runSchemaCatchupIfEnabled().finally(() => {
+  server.listen(port, () => {
+    logger.info({ port }, "Server listening (HTTP + WebSocket)");
+  });
 });

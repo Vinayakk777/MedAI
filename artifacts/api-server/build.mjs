@@ -19,6 +19,9 @@ async function buildAll() {
     platform: "node",
     bundle: true,
     format: "esm",
+    // `.sql` files (schema catch-up migrations) are inlined as text so the
+    // bundle does not depend on the repository layout at runtime.
+    loader: { ".sql": "text" },
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
     logLevel: "info",

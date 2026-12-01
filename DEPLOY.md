@@ -150,6 +150,10 @@ exist` (attachment uploads). Apply the idempotent catch-up migration once:
 node lib/db/migrations/run_schema_catchup.mjs
 ```
 
+No shell access to the database? Set `RUN_SCHEMA_CATCHUP=1` on the API service and
+redeploy — the server applies the same idempotent SQL at boot and logs
+`Schema catch-up applied`. Safe to leave enabled.
+
 It only adds missing columns/tables/indexes and is safe to re-run. Then verify
 there is nothing left to change:
 

@@ -664,13 +664,21 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           }
         }
 
-        const queryText = primaryParts.filter(Boolean).join(" ").trim();
+        const symptomQuery = primaryParts.filter(Boolean).join(" ").trim();
+
+        // General questions ("what is a normal resting heart rate?") rarely
+        // produce a symptom analysis, and the old code then skipped retrieval
+        // entirely, so those answers had no citations. Fall back to the user's
+        // own question to keep the evidence pipeline (and the source list)
+        // active for every substantive medical question.
+        const isSymptomQuery = symptomQuery.length > 10;
+        const queryText = isSymptomQuery ? symptomQuery : content.trim();
 
         if (queryText.length > 10) {
           const { evidenceBlock, citations } = await ragEngine.formatEvidenceForPrompt({
             text: queryText,
             userId,
-            pipelineStage: "diagnosis",
+            pipelineStage: isSymptomQuery ? "diagnosis" : "general",
             useCache: true,
           });
 
@@ -817,6 +825,9 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     const config = getModelConfig();
 
     let candidateWithFooter: string;
+    // Model-authored answer without the deterministic citation footer. Safety
+    // scanning uses this so quoted source passages cannot trip a content rule.
+    let candidateBody: string;
 
     if (allDocumentsUnreadable) {
       // Deterministic safe response: never ask the model to summarise evidence
@@ -827,6 +838,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
         reason: "attachment_unreadable",
       });
       candidateWithFooter = UNREADABLE_ATTACHMENT_MESSAGE;
+      candidateBody = UNREADABLE_ATTACHMENT_MESSAGE;
     } else {
       // Structured generation: one validated JSON object, buffered. Groq does not
       // stream structured outputs, and this route only writes text after
@@ -1002,6 +1014,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           reason: `structured_response_${parsedContract.reason}`,
         });
         candidateWithFooter = SAFE_FALLBACK_MESSAGE;
+        candidateBody = SAFE_FALLBACK_MESSAGE;
       } else {
         const resolved = resolveAnswerContract(
           parsedContract.value,
@@ -1015,6 +1028,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
             reason: `structured_response_${resolved.reason}`,
           });
           candidateWithFooter = SAFE_FALLBACK_MESSAGE;
+          candidateBody = SAFE_FALLBACK_MESSAGE;
         } else {
           logSafetyOutcome(req, {
             stage: "generation",
@@ -1022,6 +1036,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
             reason: `structured_response_${resolved.reason}`,
             citationCount: resolved.citations.length,
           });
+          candidateBody = resolved.text;
           candidateWithFooter = resolved.text + buildCitationFooter(resolved.citations);
         }
       }
@@ -1033,7 +1048,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     try {
       const safetyFramework = new SafetyFramework();
       safetyEvaluation = await withTimeout(
-        safetyFramework.evaluate(candidateWithFooter, {
+        safetyFramework.evaluate(candidateBody, {
           userId,
           conversationId: id,
           queryText: effectiveQuestion,
@@ -1059,6 +1074,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     // individualized medication/dosage instructions.
     const gate = applyResponseGate({
       generatedText: candidateWithFooter,
+      bodyText: candidateBody,
       citations: ragCitations,
       safety: safetyEvaluation,
       safetyError,

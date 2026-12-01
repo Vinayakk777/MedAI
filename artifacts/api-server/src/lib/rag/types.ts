@@ -160,6 +160,12 @@ export interface CitationEvidence {
   journal?: string;
   pmcid?: string;
   sourceUrl?: string;
+  /**
+   * Human-readable provenance shown in the chat source list, for example
+   * "PubMed Live" for articles ingested on demand, or the publishing
+   * organization for curated knowledge-base documents.
+   */
+  origin?: string;
   /** 1-based page number for citations that come from an uploaded document. */
   pageNumber?: number;
   /** Original file name for user-uploaded documents. */

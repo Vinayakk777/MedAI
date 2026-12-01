@@ -6,9 +6,23 @@
  * The footer is the existing, persisted citation contract, so the UI parses it
  * instead of inventing a second source shape. Only metadata that actually
  * appears in the footer is surfaced; nothing is fabricated.
+ *
+ * Footer shape (newest):
+ *   1. [PubMed Live] Title — *Journal* — (2024) — page 2 — section: Results — PMCID: PMC123 — https://…
+ *      > Page 2 — the exact passage the answer could use
+ *
+ * Older messages have no `[origin]` prefix and no quoted lines; both remain
+ * optional so previously stored conversations keep rendering.
  */
 
 export type SourceKind = "shared" | "attachment";
+
+export interface SourceSnippet {
+  /** Verbatim evidence passage supplied by the backend. */
+  text: string;
+  /** 1-based page number when the snippet came from an uploaded document. */
+  page?: number;
+}
 
 export interface SourceReference {
   /** Stable key for React lists. */
@@ -16,13 +30,23 @@ export interface SourceReference {
   /** 1-based position in the footer. */
   index: number;
   kind: SourceKind;
+  /** Where the passage came from: "PubMed Live", the publisher, etc. */
+  origin?: string;
   title: string;
   journal?: string;
   publicationYear?: number;
   pages: number[];
+  /** Document section/chunk label, when the footer supplied one. */
+  section?: string;
+  /** Evidence confidence reported by the retrieval pipeline. */
+  confidence?: "high" | "moderate" | "low";
   pmcid?: string;
+  /** Exact quoted passages used for the answer (may be empty). */
+  snippets: SourceSnippet[];
   /** Only a URL present in the footer, or the user's own attachment URL. */
   url?: string;
+  /** Attachment MIME type, used to choose the right in-app viewer. */
+  mimeType?: string;
 }
 
 export interface ParsedCitationFooter {
@@ -37,6 +61,7 @@ export interface ParsedCitationFooter {
 export interface CitationAttachment {
   name: string;
   url: string;
+  mimeType?: string;
 }
 
 const FOOTER_HEADER = "**Sources used:**";
@@ -79,6 +104,27 @@ export function formatPageLabel(pages: number[]): string | undefined {
   return sorted.length === 1 ? `Page ${sorted[0]}` : `Pages ${sorted.join(", ")}`;
 }
 
+/** `[PubMed Live] Title — …` → { origin: "PubMed Live", rest: "Title — …" }. */
+function splitOrigin(value: string): { origin?: string; rest: string } {
+  const match = value.match(/^\[([^\]]{1,80})\]\s*(.*)$/);
+  if (!match) return { rest: value };
+  const origin = normaliseWhitespace(match[1]);
+  // A bracketed first token is only treated as an origin when it looks like a
+  // label, not when a title happens to start with brackets.
+  if (!origin || /https?:\/\//i.test(origin)) return { rest: value };
+  return { origin, rest: match[2] };
+}
+
+function parseSnippetLine(value: string): SourceSnippet | null {
+  const text = value.trim();
+  if (!text) return null;
+  const pageMatch = text.match(/^page\s+(\d+)\s*[—–:-]\s*(.+)$/i);
+  if (pageMatch) {
+    return { text: pageMatch[2].trim(), page: Number.parseInt(pageMatch[1], 10) };
+  }
+  return { text };
+}
+
 function parseSourceLine(
   line: string,
   index: number,
@@ -88,7 +134,8 @@ function parseSourceLine(
   if (!match) return null;
 
   const footerIndex = Number.parseInt(match[1], 10) || index;
-  let remaining = match[2].trim();
+  const { origin, rest } = splitOrigin(match[2].trim());
+  let remaining = rest;
 
   const urlMatch = remaining.match(/https?:\/\/[^\s)]+/i);
   const footerUrl = urlMatch?.[0]?.replace(/[.,;]+$/, "");
@@ -97,6 +144,12 @@ function parseSourceLine(
   const pmcidMatch = remaining.match(/PMCID:\s*([A-Za-z0-9]+)/i);
   const pmcid = pmcidMatch?.[1];
   if (pmcidMatch) remaining = remaining.replace(pmcidMatch[0], " ");
+
+  const confidenceMatch = remaining.match(/\bconfidence:\s*(high|moderate|low)\b/i);
+  const confidence = confidenceMatch
+    ? (confidenceMatch[1].toLowerCase() as "high" | "moderate" | "low")
+    : undefined;
+  if (confidenceMatch) remaining = remaining.replace(confidenceMatch[0], " ");
 
   const pageMatch = remaining.match(/\bpages?\s+([0-9][0-9,\s]*)/i);
   const pages = pageMatch ? parsePages(pageMatch[1]) : [];
@@ -111,12 +164,20 @@ function parseSourceLine(
   if (journalMatch) remaining = remaining.replace(journalMatch[0], " ");
 
   // The footer joins metadata with an em dash. A title containing an em dash
-  // is not expected, and the first segment is the documented title slot.
+  // is not expected, and the first non-metadata segment is the title slot.
   const segments = remaining
     .split(/\s+[—–]\s+/)
     .map((segment) => cleanTitle(segment))
     .filter(Boolean);
-  const parsedTitle = segments[0] ?? cleanTitle(remaining);
+
+  let section: string | undefined;
+  const titleSegments: string[] = [];
+  for (const segment of segments) {
+    const sectionMatch = segment.match(/^(?:section|§)\s*:?\s*(.+)$/i);
+    if (sectionMatch) section = sectionMatch[1].trim();
+    else titleSegments.push(segment);
+  }
+  const parsedTitle = titleSegments[0] ?? cleanTitle(remaining);
 
   const attachment = attachments.find(
     (candidate) => candidate.name.toLowerCase() === parsedTitle.toLowerCase(),
@@ -130,21 +191,27 @@ function parseSourceLine(
     key: `${kind}:${footerIndex}:${title}:${pages.join(",")}`,
     index: footerIndex,
     kind,
+    ...(origin ? { origin } : {}),
     title,
     ...(journal ? { journal } : {}),
     ...(publicationYear ? { publicationYear } : {}),
     pages,
+    ...(section ? { section } : {}),
+    ...(confidence ? { confidence } : {}),
     ...(pmcid ? { pmcid } : {}),
+    snippets: [],
     ...(safeSourceHref(attachment?.url ?? footerUrl)
       ? { url: safeSourceHref(attachment?.url ?? footerUrl) }
       : {}),
+    ...(attachment?.mimeType ? { mimeType: attachment.mimeType } : {}),
   };
 }
 
 /**
  * Splits the answer body from the backend citation footer and turns each
- * footer line into a source reference. If the header is present but no source
- * line can be parsed, the original content is returned unchanged.
+ * footer line (plus its quoted context lines) into a source reference. If the
+ * header is present but no source line can be parsed, the original content is
+ * returned unchanged.
  */
 export function parseCitationFooter(
   content: string,
@@ -171,6 +238,15 @@ export function parseCitationFooter(
 
   const sources: SourceReference[] = [];
   for (const line of footer.split(/\r?\n/)) {
+    // Quoted context lines always belong to the source above them.
+    const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+    if (quoteMatch) {
+      if (sources.length > 0) {
+        const snippet = parseSnippetLine(quoteMatch[1]);
+        if (snippet) sources[sources.length - 1].snippets.push(snippet);
+      }
+      continue;
+    }
     const source = parseSourceLine(line, sources.length + 1, attachments);
     if (source) sources.push(source);
   }

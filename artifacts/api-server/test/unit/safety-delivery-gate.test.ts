@@ -211,6 +211,33 @@ describe("response delivery gate", () => {
   });
 });
 
+describe("citation footer scanning", () => {
+  it("does not treat quoted source passages as model output", () => {
+    // The footer is deterministic metadata plus verbatim evidence. A quote can
+    // legitimately contain "you have…" or a dose without the model recommending
+    // it, so only the model-authored body is scanned for those patterns.
+    const result = gate({
+      generatedText:
+        "General information about iron studies.\n\n---\n**Sources used:**\n1. [PubMed Live] Example\n  > You have diabetes. Take 400 mg of ferrous sulfate.",
+      bodyText: "General information about iron studies.",
+    });
+
+    expect(result.safe).toBe(true);
+    expect(result.reason).toBe("validated");
+  });
+
+  it("still blocks a diagnosis in the model-authored body", () => {
+    const result = gate({
+      generatedText:
+        "You have diabetes.\n\n---\n**Sources used:**\n1. [PubMed Live] Example",
+      bodyText: "You have diabetes.",
+    });
+
+    expect(result.safe).toBe(false);
+    expect(result.reason).toBe("unsupported_diagnosis");
+  });
+});
+
 describe("lab report answers", () => {
   // The exact shape of a real answer that was blocked in production: it restates
   // values from a two-page CBC/iron panel. Both the safety framework and the

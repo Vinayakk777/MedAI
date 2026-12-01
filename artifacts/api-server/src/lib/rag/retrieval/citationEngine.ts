@@ -67,6 +67,13 @@ export class CitationEngine {
       // Extract journal and pmcid from metadata JSONB
       const docMeta = (doc.metadata ?? {}) as Record<string, unknown>;
 
+      // Articles fetched on demand are labelled by where they came from rather
+      // than by the generic repository organization, so the chat source list
+      // can say "PubMed Live" instead of hiding the live-search step.
+      const ingestedVia = docMeta.ingestedVia;
+      const origin =
+        ingestedVia === "live-search" ? "PubMed Live" : doc.organization;
+
       citations.push({
         chunkId: result.chunkId,
         documentId: result.documentId,
@@ -82,6 +89,7 @@ export class CitationEngine {
         journal: (docMeta.journal as string) ?? undefined,
         pmcid: (docMeta.pmcid as string) ?? undefined,
         sourceUrl: doc.url ?? (docMeta.sourceUrl as string) ?? undefined,
+        origin,
       });
     }
 

@@ -30,6 +30,12 @@ const INDIVIDUALIZED_MEDICATION_PATTERNS: RegExp[] = [
 
 export interface ResponseGateInput {
   generatedText: string;
+  /**
+   * Model-authored text without the deterministic citation footer. When set,
+   * diagnosis/medication patterns are scanned here only: the footer quotes
+   * verbatim source passages, which are evidence, not model output.
+   */
+  bodyText?: string;
   citations: CitationEvidence[];
   safety: SafetyEvaluation | null;
   safetyError?: string;
@@ -97,7 +103,9 @@ export function applyResponseGate(input: ResponseGateInput): ResponseGateResult 
     };
   }
 
-  if (DEFINITIVE_DIAGNOSIS_PATTERNS.some((pattern) => pattern.test(input.generatedText))) {
+  const modelText = input.bodyText ?? input.generatedText;
+
+  if (DEFINITIVE_DIAGNOSIS_PATTERNS.some((pattern) => pattern.test(modelText))) {
     return {
       safe: false,
       responseText: SAFE_FALLBACK_MESSAGE,
@@ -106,7 +114,7 @@ export function applyResponseGate(input: ResponseGateInput): ResponseGateResult 
     };
   }
 
-  if (INDIVIDUALIZED_MEDICATION_PATTERNS.some((pattern) => pattern.test(input.generatedText))) {
+  if (INDIVIDUALIZED_MEDICATION_PATTERNS.some((pattern) => pattern.test(modelText))) {
     return {
       safe: false,
       responseText: SAFE_FALLBACK_MESSAGE,

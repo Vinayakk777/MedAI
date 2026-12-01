@@ -140,6 +140,45 @@ describe("parseCitationFooter", () => {
     expect(parsed.body).toBe("Just a plain answer.");
     expect(parsed.sources).toEqual([]);
   });
+
+  it("surfaces the citation origin and the exact quoted passage", () => {
+    const footer = buildCitationFooter([
+      sharedCitation({
+        origin: "PubMed Live",
+        evidenceText:
+          "Resting heart rate is typically 60 to 100 beats per minute in adults. See https://example.org for details.",
+      }),
+    ]);
+    const parsed = parseCitationFooter(`Answer text${footer}`);
+
+    expect(parsed.sources).toHaveLength(1);
+    expect(parsed.sources[0]).toMatchObject({
+      origin: "PubMed Live",
+      title: "Hypertension guideline",
+      section: "Measurement",
+    });
+    expect(parsed.sources[0].snippets).toHaveLength(1);
+    expect(parsed.sources[0].snippets[0].text).toContain(
+      "60 to 100 beats per minute",
+    );
+    // Links are stripped so the footer cannot inject identifiers the gate did
+    // not verify.
+    expect(parsed.sources[0].snippets[0].text).not.toContain("http");
+  });
+
+  it("labels each attachment quote with its page", () => {
+    const footer = buildCitationFooter([
+      attachmentCitation({
+        evidenceText: "Ferritin 8 ng/mL (15 - 150) LOW",
+      }),
+    ]);
+    const parsed = parseCitationFooter(`Answer text${footer}`, attachmentIndex);
+
+    expect(parsed.sources[0].snippets).toEqual([
+      { text: "Ferritin 8 ng/mL (15 - 150) LOW", page: 3 },
+    ]);
+    expect(parsed.sources[0].origin).toBe("Your document");
+  });
 });
 
 describe("citation presentation helpers", () => {
@@ -259,7 +298,9 @@ describe("source and safety rendering", () => {
     expect(html).toContain("Hypertension guideline");
     expect(html).toContain('href="https://example.org/guideline"');
     expect(html).toContain("blood_test.pdf");
-    expect(html).toContain('href="/api/images/att-1"');
+    // Attachments are opened through the authenticated in-app viewer, so the
+    // card no longer exposes the raw bearer-protected API URL.
+    expect(html).toContain("View context &amp; document");
     expect(html).toContain("Page 3");
     expect(html).toContain("2024");
     expect(html).toContain("PMCID PMC123456");

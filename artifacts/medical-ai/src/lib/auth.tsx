@@ -34,6 +34,11 @@ const redirectUri =
   `${origin}${basePath}/auth/callback`;
 const logoutUri = `${origin}${basePath}/`;
 
+// Install the authenticated `fetch` patch at module load, not in an effect, so
+// the first data queries (which can run before the provider's effect) already
+// attach the bearer token.
+if (typeof window !== "undefined") installAuthenticatedFetch();
+
 export type AuthUser = {
   id: string;
   email: string | null;
@@ -92,6 +97,12 @@ function KindeSessionBridge({ children }: { children: ReactNode }) {
   kindeRef.current = kinde;
 
   const getAccessToken = useCallback(async () => {
+    // Requests can fire before Kinde finishes restoring the session from its
+    // refresh token. Wait for that check (bounded) so the first API calls are
+    // authenticated instead of returning 401.
+    for (let attempt = 0; attempt < 50 && kindeRef.current.isLoading; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
     try {
       return (await kindeRef.current.getToken()) ?? null;
     } catch {
@@ -100,8 +111,6 @@ function KindeSessionBridge({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    installAuthenticatedFetch();
-
     // Raw `fetch("/api/...")` callers use the patched fetch; generated
     // `@workspace/api-client-react` callers use the token getter.
     setAccessTokenGetter(getAccessToken);

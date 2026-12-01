@@ -1,3 +1,5 @@
+import { getAccessToken } from "./auth-token";
+
 export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const ACCEPTED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp"] as const;
 export const ACCEPTED_PDF_TYPES = ["application/pdf"] as const;
@@ -311,12 +313,22 @@ function uploadFailureMessage(status: number): string {
 }
 
 /** Uploads images/PDFs to the authenticated backend endpoint with progress. */
-export function uploadAttachments(
+export async function uploadAttachments(
   attachments: { blob: Blob; name: string; mimeType: string }[],
   onProgress?: UploadProgress,
   signal?: AbortSignal,
 ): Promise<UploadedAttachment[]> {
+  // `XMLHttpRequest` is used for upload progress, so it does not go through the
+  // patched `window.fetch` that adds the bearer token. Fetch the Kinde access
+  // token explicitly or the server rejects the upload as unauthorized.
+  const token = await getAccessToken();
+
   return new Promise((resolve, reject) => {
+    if (!token) {
+      reject(new Error("Your session expired. Sign in again and retry the upload."));
+      return;
+    }
+
     const form = new FormData();
     for (const attachment of attachments) {
       // Ensure the multipart part carries a usable content type even when the
@@ -331,6 +343,9 @@ export function uploadAttachments(
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/images/upload");
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
     // Same-origin cookies are sent by default, but this also keeps the request
     // authenticated when the app is hosted on a sibling origin.
     xhr.withCredentials = true;
@@ -367,7 +382,13 @@ export function uploadAttachments(
         onProgress?.(100);
         resolve(json.attachments as UploadedAttachment[]);
       } else {
-        reject(new Error(json?.error ?? uploadFailureMessage(xhr.status)));
+        // For auth failures the server text is just "Unauthorized"; prefer the
+        // actionable message so the user knows to sign in again.
+        const message =
+          xhr.status === 401 || xhr.status === 403
+            ? uploadFailureMessage(xhr.status)
+            : (json?.error ?? uploadFailureMessage(xhr.status));
+        reject(new Error(message));
       }
     };
     xhr.onerror = () => reject(new Error("Network error while uploading the attachment."));

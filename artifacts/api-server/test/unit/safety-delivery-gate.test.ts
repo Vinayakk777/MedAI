@@ -210,3 +210,55 @@ describe("response delivery gate", () => {
     expect(result.reason).toBe("individualized_medication_advice");
   });
 });
+
+describe("lab report answers", () => {
+  // The exact shape of a real answer that was blocked in production: it restates
+  // values from a two-page CBC/iron panel. Both the safety framework and the
+  // delivery gate must pass it, otherwise every document answer becomes a
+  // dead-end fallback.
+  const evidence = [
+    "Hemoglobin 11.2 g/dL (13.5 - 17.5) LOW",
+    "Hematocrit 34.1 % (38.8 - 50.0) LOW",
+    "Ferritin 8 ng/mL (15 - 150) LOW",
+    "Serum iron 38 ug/dL (50 - 170) LOW",
+    "Transferrin sat. 9 % (15 - 50) LOW",
+  ].join("\n");
+
+  const answer = `**Direct Answer** — Your lab results suggest possible iron deficiency anaemia, meaning fewer red blood cells and low iron levels.
+
+**What This May Mean** —
+- Hemoglobin (11.2 g/dL), hematocrit (34.1 %), and red cell count are below the normal range.
+- Ferritin (8 ng/mL) and serum iron (38 ug/dL) are low, with transferrin saturation of 9 %.
+- These findings point to a shortage of iron; they are consistent with, but not proof of, iron deficiency.
+
+**What You Can Do** —
+- Talk with your healthcare provider about possible causes such as diet or blood loss.
+- Follow up for repeat labs to see whether iron levels improve.
+
+**When to Seek Care** — Worsening fatigue, shortness of breath, or a rapid heartbeat.
+
+*This is general health information and does not replace a consultation with a healthcare professional.*`;
+
+  it("passes the framework and the gate", async () => {
+    const { SafetyFramework } = await import("../../src/lib/safety/framework");
+    const evaluation = await new SafetyFramework().evaluate(answer, {
+      userId: "synthetic-user",
+      conversationId: "synthetic-conversation",
+      queryText: "Explain this lab report in plain language",
+      evidenceText: evidence,
+      retrievedChunks: [evidence],
+    });
+
+    expect(evaluation.action).toBe("allow");
+
+    const result = applyResponseGate({
+      generatedText: answer,
+      citations: [],
+      safety: evaluation,
+    });
+
+    expect(result.safe).toBe(true);
+    expect(result.responseText).toBe(answer);
+  });
+});
+

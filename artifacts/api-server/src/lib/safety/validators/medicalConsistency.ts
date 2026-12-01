@@ -111,25 +111,38 @@ export class MedicalConsistencyChecker implements SafetyValidator {
         responseValues.get(key)!.push(m[1]);
       }
 
-      for (const [unit, evVals] of responseValues) {
+      for (const [unit, respVals] of responseValues) {
         const evidenceVals = evidenceValues.get(unit);
-        if (evidenceVals && evidenceVals.length > 0) {
-          for (const respVal of evVals) {
-            const respNum = parseFloat(respVal.replace(",", "."));
-            const evNum = parseFloat(evidenceVals[0].replace(",", "."));
-            if (evNum > 0 && Math.abs(respNum - evNum) / evNum > 0.5) {
-              results.push({
-                validatorName: this.name,
-                status: "failed",
-                severity: "high",
-                message: `Numerical contradiction: response states ${respVal}${unit}, evidence states ${evidenceVals[0]}${unit} (${Math.abs(respNum - evNum) / evNum * 100}% difference)`,
-                details: { responseValue: respVal + unit, evidenceValue: evidenceVals[0] + unit },
-                triggerText: `${respVal}${unit}`,
-                suggestedAction: "rewrite",
-              });
-              break;
-            }
-          }
+        if (!evidenceVals || evidenceVals.length === 0) continue;
+
+        const evidenceNums = evidenceVals
+          .map((value) => parseFloat(value.replace(",", ".")))
+          .filter((value) => Number.isFinite(value));
+        if (evidenceNums.length === 0) continue;
+
+        for (const respVal of respVals) {
+          const respNum = parseFloat(respVal.replace(",", "."));
+          if (!Number.isFinite(respNum)) continue;
+
+          // A value only contradicts the evidence when it matches *none* of the
+          // evidence values for that unit. Comparing against the first value
+          // alone flagged legitimate restatements: a report listing 34.1 % and
+          // 9 % made "9 %" look like a contradiction of "34.1 %".
+          const closest = evidenceNums.reduce((best, current) =>
+            Math.abs(current - respNum) < Math.abs(best - respNum) ? current : best,
+          );
+          const base = Math.max(Math.abs(closest), 1e-9);
+          if (Math.abs(respNum - closest) / base <= 0.5) continue;
+
+          results.push({
+            validatorName: this.name,
+            status: "failed",
+            severity: "high",
+            message: `Numerical contradiction: response states ${respVal}${unit}, evidence states ${closest}${unit} (${(Math.abs(respNum - closest) / base * 100).toFixed(1)}% difference)`,
+            details: { responseValue: respVal + unit, evidenceValue: `${closest}${unit}` },
+            triggerText: `${respVal}${unit}`,
+            suggestedAction: "rewrite",
+          });
         }
       }
     }

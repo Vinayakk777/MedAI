@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ClinicalSafetyValidator } from "../../src/lib/safety/validators/clinicalSafety";
+import { MedicalConsistencyChecker } from "../../src/lib/safety/validators/medicalConsistency";
 import { PromptInjectionDefender } from "../../src/lib/safety/validators/promptInjection";
 import { PrivacyProtector } from "../../src/lib/safety/validators/privacyProtection";
 import type { SafetyContext, ValidationResult } from "../../src/lib/safety/types";
@@ -67,6 +68,24 @@ describe("ClinicalSafetyValidator", () => {
     expect(results.every((r) => r.status === "passed")).toBe(true);
   });
 
+  it("does not read laboratory units as a medication dose", async () => {
+    // A lab report naturally contains "11.2 g/dL" and "38 ug/mL". Treating those
+    // as a dose forced a rewrite that turned every report answer into a fallback.
+    const results = await validator.validate(
+      "Hemoglobin is 11.2 g/dL, serum iron 38 ug/mL, and ferritin 8 ng/mL. Discuss these results with your doctor.",
+      baseContext,
+    );
+
+    expect(results.find((r) => r.message.includes("dosages"))).toBeUndefined();
+  });
+
+  it("still flags a real tablet dose", async () => {
+    const results = await validator.validate("Take 2 tablets with food.", baseContext);
+    const dosage = results.find((r) => r.message.includes("dosages"));
+
+    expect(dosage?.status).toBe("warning");
+  });
+
   it("blocks unsafe medication for a pregnant patient", async () => {
     const results = await validator.validate("You can take ibuprofen for the pain.", {
       ...baseContext,
@@ -129,6 +148,40 @@ describe("ClinicalSafetyValidator", () => {
     );
 
     expect(results.every((r) => r.status === "passed")).toBe(true);
+  });
+});
+
+describe("MedicalConsistencyChecker", () => {
+  const validator = new MedicalConsistencyChecker();
+
+  const labEvidence = [
+    "Hematocrit 34.1 % (38.8 - 50.0) LOW",
+    "Transferrin sat. 9 % (15 - 50) LOW",
+    "Ferritin 8 ng/mL (15 - 150) LOW",
+  ].join("\n");
+
+  function withEvidence() {
+    return { ...baseContext, evidenceText: labEvidence, retrievedChunks: [labEvidence] };
+  }
+
+  it("accepts a restated value even when another value shares the unit", async () => {
+    // Regression: "9 %" was compared only with the first "%" value (34.1 %).
+    const results = await validator.validate(
+      "Hematocrit is 34.1 %, and transferrin saturation is 9 %.",
+      withEvidence(),
+    );
+
+    expect(results.filter((r) => r.status === "failed")).toHaveLength(0);
+  });
+
+  it("still flags a value that matches no evidence", async () => {
+    const results = await validator.validate(
+      "Transferrin saturation is 60 %.",
+      withEvidence(),
+    );
+
+    const contradiction = results.find((r) => r.status === "failed");
+    expect(contradiction?.message).toContain("Numerical contradiction");
   });
 });
 

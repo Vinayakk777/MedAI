@@ -1,17 +1,18 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, PanelLeftClose, PanelLeftOpen, Sparkles, LayoutDashboard, LogOut, UserRound, Sun, Moon, Trash2 } from "lucide-react";
+import { AlertTriangle, PanelLeftClose, PanelLeftOpen, Sparkles, LayoutDashboard, LogOut, UserRound, Sun, Moon, Trash2, Stethoscope } from "lucide-react";
 import { ProfileModal } from "@/components/profile/ProfileModal";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth, type AuthUser } from "@/lib/supabase";
+import { apiFetch, apiStreamFetch } from "@/lib/api";
 import { ChatSidebar, type ServerConversation } from "@/components/chat/ChatSidebar";
 import { ChatMessage, type Message, type Attachment } from "@/components/chat/ChatMessage";
 import { ChatInput, type PendingAttachment } from "@/components/chat/ChatInput";
 import { VoicePicker } from "@/components/chat/VoicePicker";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import { SuggestionChips } from "@/components/chat/SuggestionChips";
-import { EmptyState } from "@/components/chat/EmptyState";
+import { AssistantHero } from "@/components/assistant/AssistantHero";
 import { MessageSkeleton } from "@/components/chat/MessageSkeleton";
 import { useTheme } from "@/hooks/use-theme";
 import { useToast } from "@/hooks/use-toast";
@@ -59,16 +60,6 @@ function findPrecedingUserAttachments(
     }
   }
   return undefined;
-}
-
-async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`API ${res.status}: ${body}`);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as T;
 }
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -140,6 +131,14 @@ function ChatUserNav() {
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
                 Dashboard
+              </Link>
+              <Link
+                href="/clinician"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-white/4 transition-colors"
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                Clinician Portal
               </Link>
               <button
                 onClick={() => { setOpen(false); setShowProfile(true); }}
@@ -451,7 +450,7 @@ export default function ChatPage() {
       retryPayloadRef.current = { text: trimmed, attachments: serverAttachments };
 
       try {
-        const res = await fetch(`/api/conversations/${convId}/messages`, {
+        const res = await apiStreamFetch(`/api/conversations/${convId}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -685,7 +684,11 @@ export default function ChatPage() {
 
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-foreground">
-                {activeTitle ?? "New Conversation"}
+                {activeTitle ?? "MedAI Assistant"}
+              </span>
+              <span className="hidden sm:flex items-center gap-1 text-[10px] text-cyan-300/80 bg-cyan-500/8 border border-cyan-500/15 px-2 py-0.5 rounded-full font-medium">
+                <Sparkles className="w-3 h-3" />
+                Medical AI
               </span>
               <span className="hidden sm:flex items-center gap-1 text-[10px] text-emerald-400/70 bg-emerald-500/8 border border-emerald-500/15 px-2 py-0.5 rounded-full font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
@@ -735,7 +738,7 @@ export default function ChatPage() {
               <MessageSkeleton />
             </div>
           ) : isEmpty ? (
-            <EmptyState onSelect={(prompt) => sendMessage(prompt)} />
+            <AssistantHero onSelect={(prompt) => sendMessage(prompt)} />
           ) : (
             <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
               <AnimatePresence initial={false}>

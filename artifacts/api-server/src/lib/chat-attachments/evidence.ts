@@ -30,8 +30,10 @@ export interface AttachmentEvidence {
 }
 
 export const MAX_PAGES_PER_DOCUMENT = 20;
-export const MAX_CHARS_PER_PAGE = 1800;
-export const MAX_TOTAL_EVIDENCE_CHARS = 14_000;
+export const MAX_CHARS_PER_PAGE = 1200;
+// Keep the attachment block within free-tier token budgets. A six-page report
+// still fits; the model sees the opening of each page rather than every word.
+export const MAX_TOTAL_EVIDENCE_CHARS = 8_000;
 export const MIN_USABLE_PAGE_CHARS = 20;
 
 // A message that talks about a file (rather than a symptom) may be asking about

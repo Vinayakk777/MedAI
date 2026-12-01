@@ -82,6 +82,14 @@ function matches(row: FakeRow, predicate: any): boolean {
       const name = columnName(predicate.col);
       return name ? compareValues(row[name], predicate.val) <= 0 : false;
     }
+    case "isNull": {
+      const name = columnName(predicate.col);
+      return name ? row[name] === null || row[name] === undefined : false;
+    }
+    case "isNotNull": {
+      const name = columnName(predicate.col);
+      return name ? row[name] !== null && row[name] !== undefined : false;
+    }
     case "like":
     case "ilike": {
       const name = columnName(predicate.col);

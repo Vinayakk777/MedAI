@@ -27,14 +27,18 @@ const llmMock = vi.hoisted(() => ({
   generateStructured: vi.fn(),
 }));
 
-vi.mock("../../src/lib/llm", () => ({
-  llm: llmMock,
-  getModelConfig: () => ({
-    chatModel: "test-chat",
-    visionModel: "test-vision",
-    jsonModel: "test-json",
-  }),
-}));
+vi.mock("../../src/lib/llm", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/llm")>();
+  return {
+    ...actual,
+    llm: llmMock,
+    getModelConfig: () => ({
+      chatModel: "test-chat",
+      visionModel: "test-vision",
+      jsonModel: "test-json",
+    }),
+  };
+});
 
 const safetyMock = vi.hoisted(() => ({
   evaluate: vi.fn(),
@@ -847,6 +851,36 @@ describe("consultation workflows", () => {
     expect(res.body).toEqual({ error: "One or more attachments are invalid or unauthorized" });
     expect(llmMock.generateStructured).not.toHaveBeenCalled();
 
+    await flush();
+  });
+
+  it("retries on the smaller model when the provider is rate limited", async () => {
+    seedConversation();
+    llmMock.generateStructured
+      .mockImplementationOnce(async (args: any) => {
+        args.onProviderError?.({
+          status: 429,
+          code: "rate_limit_exceeded",
+          message: "tokens per minute exceeded",
+        });
+        return { data: null, error: "provider_error" };
+      })
+      .mockImplementationOnce(async () => ({
+        data: { status: "answered", answer: streamedText, citationRefs: [] },
+        usage: { promptTokens: 5, completionTokens: 9, totalTokens: 14 },
+      }));
+
+    const res = await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", { content: "Explain this lab report." }),
+    );
+
+    expect(llmMock.generateStructured).toHaveBeenCalledTimes(2);
+    const fallbackCall = llmMock.generateStructured.mock.calls[1][0];
+    expect(fallbackCall.model).toBe("test-json");
+    // History is dropped to shrink the request.
+    expect(fallbackCall.messages).toHaveLength(1);
+    expect(res.text).not.toContain("tokens per minute exceeded");
     await flush();
   });
 

@@ -171,6 +171,9 @@ function ChatUserNav() {
 const AI_ERROR_MESSAGE =
   "Sorry, I couldn't complete that request. This can happen if the AI service is temporarily unavailable. Please try again.";
 
+const AI_BUSY_MESSAGE =
+  "The assistant is at its free-tier capacity right now. Wait about a minute, then press Retry — nothing you sent was lost.";
+
 export default function ChatPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -509,7 +512,9 @@ export default function ChatPage() {
             }
 
             if (parsed.error) {
-              throw new Error(parsed.error);
+              const error = new Error(parsed.error) as Error & { code?: string };
+              if (typeof parsed.code === "string") error.code = parsed.code;
+              throw error;
             }
           }
         }
@@ -552,8 +557,13 @@ export default function ChatPage() {
         }
         setIsTyping(false);
         queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      } catch {
+      } catch (err) {
         const userMsgId = `failed-user-${Date.now()}`;
+        const errorCode = (err as { code?: string } | null)?.code;
+        const friendlyMessage =
+          errorCode === "provider_busy" || errorCode === "provider_timeout"
+            ? AI_BUSY_MESSAGE
+            : AI_ERROR_MESSAGE;
         failedUserMessageIdRef.current = userMsgId;
         setMessages((prev) => [
           ...prev.filter(
@@ -573,15 +583,18 @@ export default function ChatPage() {
           {
             id: `err-${Date.now()}`,
             role: "ai" as const,
-            content: AI_ERROR_MESSAGE,
+            content: friendlyMessage,
             timestamp: new Date(),
             isError: true,
           },
         ]);
         setIsTyping(false);
         toast({
-          title: "Something went wrong",
-          description: "Your message couldn't be sent. You can retry.",
+          title: errorCode === "provider_busy" ? "Assistant is busy" : "Something went wrong",
+          description:
+            errorCode === "provider_busy" || errorCode === "provider_timeout"
+              ? "Free-tier capacity was reached. Wait a minute and retry."
+              : "Your message couldn't be sent. You can retry.",
           variant: "destructive",
         });
       } finally {

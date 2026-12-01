@@ -51,6 +51,12 @@ export interface StructuredGenerationParams {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /**
+   * Receives a coarse description of a provider failure for server-side
+   * diagnostics. Kept out of the result object so raw provider messages can
+   * never be serialized into a response.
+   */
+  onProviderError?: (detail: StructuredGenerationErrorDetail) => void;
 }
 
 export type StructuredGenerationErrorCode =
@@ -58,6 +64,18 @@ export type StructuredGenerationErrorCode =
   | "provider_timeout"
   | "invalid_json"
   | "empty_content";
+
+/**
+ * Coarse, non-sensitive description of a provider failure. Used for server-side
+ * diagnostics only; it is never sent to the client. Provider messages describe
+ * quota/auth/request problems, not patient content.
+ */
+export interface StructuredGenerationErrorDetail {
+  status?: number;
+  code?: string;
+  type?: string;
+  message?: string;
+}
 
 export interface StructuredGenerationResult {
   data: unknown | null;
@@ -222,6 +240,40 @@ function isUnsupportedResponseFormat(err: unknown): boolean {
   return /response_format|json_schema|json schema|structured/i.test(message);
 }
 
+function describeProviderError(err: unknown): StructuredGenerationErrorDetail | undefined {
+  if (!isRecord(err)) return undefined;
+  const detail: StructuredGenerationErrorDetail = {};
+  if (typeof err.status === "number") detail.status = err.status;
+  if (typeof err.code === "string") detail.code = err.code;
+  if (typeof err.type === "string") detail.type = err.type;
+  if (typeof err.message === "string" && err.message.trim()) {
+    detail.message = err.message.replace(/\s+/g, " ").trim().slice(0, 300);
+  }
+  return Object.keys(detail).length > 0 ? detail : undefined;
+}
+
+/**
+ * True for the failures a different model or a later retry can plausibly fix:
+ * rate limits, quota exhaustion, oversized requests, and transient 5xx.
+ */
+export function isProviderCapacityError(
+  detail?: StructuredGenerationErrorDetail,
+): boolean {
+  if (!detail) return false;
+  if (
+    detail.status === 429 ||
+    detail.status === 413 ||
+    detail.status === 502 ||
+    detail.status === 503 ||
+    detail.status === 504
+  ) {
+    return true;
+  }
+  return /rate limit|too many requests|tokens per (minute|day)|quota|context length|request too large|over capacity/i.test(
+    detail.message ?? "",
+  );
+}
+
 interface CompletionLike {
   choices: Array<{ message?: { content?: string | null } | null }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
@@ -285,10 +337,18 @@ async function generateStructured(
       }
     }
   } catch (err) {
-    return {
-      data: null,
-      error: isAbortError(err, params.signal) ? "provider_timeout" : "provider_error",
-    };
+    const timedOut = isAbortError(err, params.signal);
+    if (!timedOut) {
+      const detail = describeProviderError(err);
+      if (detail) {
+        try {
+          params.onProviderError?.(detail);
+        } catch {
+          // Diagnostics must never break generation.
+        }
+      }
+    }
+    return { data: null, error: timedOut ? "provider_timeout" : "provider_error" };
   }
 
   if (!completion || !Array.isArray(completion.choices)) {

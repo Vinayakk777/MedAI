@@ -64,5 +64,7 @@ export const gt = (col: unknown, val: unknown): Predicate => ({ op: "gt", col, v
 export const gte = (col: unknown, val: unknown): Predicate => ({ op: "gte", col, val });
 export const lt = (col: unknown, val: unknown): Predicate => ({ op: "lt", col, val });
 export const lte = (col: unknown, val: unknown): Predicate => ({ op: "lte", col, val });
+export const isNull = (col: unknown): Predicate => ({ op: "isNull", col });
+export const isNotNull = (col: unknown): Predicate => ({ op: "isNotNull", col });
 export const like = (col: unknown, val: unknown): Predicate => ({ op: "like", col, val });
 export const ilike = (col: unknown, val: unknown): Predicate => ({ op: "ilike", col, val });

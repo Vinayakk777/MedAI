@@ -54,7 +54,12 @@ import {
 } from "../lib/safety/untrustedEvidence";
 import { applyResponseGate, SAFE_FALLBACK_MESSAGE } from "../lib/safety/responseGate";
 import type { CitationEvidence } from "../lib/rag/types";
-import { llm, getModelConfig } from "../lib/llm";
+import {
+  llm,
+  getModelConfig,
+  isProviderCapacityError,
+  type StructuredGenerationErrorDetail,
+} from "../lib/llm";
 import {
   ANSWER_CONTRACT_NAME,
   ANSWER_JSON_SCHEMA,
@@ -81,6 +86,9 @@ const MAX_RECALLED_PDF_DOCUMENTS = 3;
 // An upload whose send never completed leaves the attachment unlinked. Only
 // recently created orphans are treated as "the document the user just uploaded".
 const ORPHANED_ATTACHMENT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+// Long histories add tokens to every request. Conversations remain complete in
+// the UI; only the model context is windowed.
+const MAX_HISTORY_MESSAGES_FOR_MODEL = 12;
 // Attachments written before the PDF rollout used a flat directory with a bare
 // filename as the storage key.
 const LEGACY_CHAT_IMAGE_DIR = path.join(process.cwd(), "uploads", "chat-images");
@@ -823,24 +831,87 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       // Structured generation: one validated JSON object, buffered. Groq does not
       // stream structured outputs, and this route only writes text after
       // validation anyway, so the client-visible SSE contract is unchanged.
-      let generation: Awaited<ReturnType<typeof llm.generateStructured>> | undefined;
-      try {
-        generation = await withTimeout(
+      const primaryModel = hasImages ? config.visionModel : config.chatModel;
+      const userTurn = { role: "user" as const, content: userContent };
+      // Document evidence is supplied separately, so a recent window is enough
+      // for continuity and keeps the token count within free-tier limits.
+      const generationMessages = [
+        ...historyForModel.slice(-MAX_HISTORY_MESSAGES_FOR_MODEL),
+        userTurn,
+      ];
+
+      const requestGeneration = (
+        model: string,
+        messages: Array<{ role: "user" | "assistant"; content: any }>,
+        timeoutMs: number,
+        onProviderError?: (detail: StructuredGenerationErrorDetail) => void,
+      ) =>
+        withTimeout(
           llm.generateStructured({
             systemPrompt: systemContent,
-            messages: [
-              ...historyForModel,
-              { role: "user", content: userContent },
-            ],
-            model: hasImages ? config.visionModel : config.chatModel,
+            messages,
+            model,
             schemaName: ANSWER_CONTRACT_NAME,
             jsonSchema: ANSWER_JSON_SCHEMA as unknown as Record<string, unknown>,
             mode: hasImages ? "json_object" : "json_schema",
             signal: generationController.signal,
+            onProviderError,
           }),
-          60_000,
+          timeoutMs,
           "structured_generation",
         );
+
+      // Sizes only — never prompt or document text.
+      logSafetyOutcome(req, {
+        stage: "generation",
+        action: "request",
+        model: primaryModel,
+        systemChars: systemContent.length,
+        historyMessages: generationMessages.length,
+        evidenceChars: attachmentEvidence.evidenceBlock.length,
+        documentCount: evidencePdfs.length,
+      });
+
+      let generation: Awaited<ReturnType<typeof llm.generateStructured>> | undefined;
+      let providerFailure: StructuredGenerationErrorDetail | undefined;
+      try {
+        generation = await requestGeneration(
+          primaryModel,
+          generationMessages,
+          60_000,
+          (detail) => {
+            providerFailure = detail;
+          },
+        );
+
+        // Free-tier token limits and transient provider outages are the usual
+        // failure on document prompts. Retry once on the smaller JSON model,
+        // which has a separate quota, with history dropped to shrink the request.
+        if (
+          generation.error &&
+          !hasImages &&
+          isProviderCapacityError(providerFailure)
+        ) {
+          logSafetyOutcome(req, {
+            stage: "generation",
+            action: "retry",
+            reason: "provider_capacity",
+            providerStatus: providerFailure?.status,
+            providerCode: providerFailure?.code,
+            providerMessage: providerFailure?.message,
+            model: primaryModel,
+            fallbackModel: config.jsonModel,
+          });
+          providerFailure = undefined;
+          generation = await requestGeneration(
+            config.jsonModel,
+            [userTurn],
+            45_000,
+            (detail) => {
+              providerFailure = detail;
+            },
+          );
+        }
       } catch (err) {
         const providerError = err as {
           name?: string;
@@ -866,7 +937,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           providerStatus: providerError.status,
           providerCode: providerError.code,
           providerMessage: (providerError.message ?? "").slice(0, 300),
-          model: hasImages ? config.visionModel : config.chatModel,
+          model: primaryModel,
         });
       } finally {
         // If our own timeout won the race, make sure the in-flight provider call
@@ -888,6 +959,10 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           stage: "generation",
           action: "error",
           reason: generation.error,
+          providerStatus: providerFailure?.status,
+          providerCode: providerFailure?.code,
+          providerMessage: providerFailure?.message,
+          model: primaryModel,
         });
 
         // Roll back the persisted user message so a retry does not duplicate it.
@@ -902,8 +977,15 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
         } catch {
           // best-effort rollback
         }
-        // Generic error only; provider details are not exposed to the client.
-        res.write(`data: ${JSON.stringify({ error: SAFE_GENERATION_ERROR })}\n\n`);
+        // Generic message only; the code lets the client explain a temporary
+        // capacity problem without exposing provider details.
+        const code =
+          generation.error === "provider_timeout"
+            ? "provider_timeout"
+            : isProviderCapacityError(providerFailure)
+              ? "provider_busy"
+              : "provider_error";
+        res.write(`data: ${JSON.stringify({ error: SAFE_GENERATION_ERROR, code })}\n\n`);
         res.end();
         return;
       }
@@ -1435,7 +1517,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     if (!res.headersSent) {
       res.status(500).json({ error: "Failed to send message" });
     } else {
-      res.write(`data: ${JSON.stringify({ error: SAFE_GENERATION_ERROR })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: SAFE_GENERATION_ERROR, code: "server_error" })}\n\n`);
       res.end();
     }
   }

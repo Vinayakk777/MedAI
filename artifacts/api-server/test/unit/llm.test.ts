@@ -13,7 +13,7 @@ vi.mock("openai", () => ({
   },
 }));
 
-import { getModelConfig, llm } from "../../src/lib/llm";
+import { getModelConfig, isProviderCapacityError, llm } from "../../src/lib/llm";
 
 function completion(content: string | null, usage = true) {
   return {
@@ -284,6 +284,26 @@ describe("llm.generateStructured", () => {
     expect(provider.create).toHaveBeenCalledOnce();
   });
 
+  it("reports a coarse provider failure to the caller without serializing it", async () => {
+    const onProviderError = vi.fn();
+    provider.create.mockRejectedValue(
+      Object.assign(new Error("tokens per minute exceeded"), {
+        status: 429,
+        code: "rate_limit_exceeded",
+      }),
+    );
+
+    const result = await llm.generateStructured({ ...params, onProviderError });
+
+    expect(result.error).toBe("provider_error");
+    expect(onProviderError).toHaveBeenCalledWith({
+      status: 429,
+      code: "rate_limit_exceeded",
+      message: "tokens per minute exceeded",
+    });
+    expect(JSON.stringify(result)).not.toContain("tokens per minute exceeded");
+  });
+
   it("reports invalid JSON without exposing the raw payload", async () => {
     provider.create.mockResolvedValue(completion("not json"));
 
@@ -336,5 +356,25 @@ describe("model configuration", () => {
   it("reports no primary provider when no keys are present in the test environment", () => {
     // `llm.primary` is computed at module load; the test setup removes keys.
     expect(llm.primary).toBeNull();
+  });
+});
+
+describe("isProviderCapacityError", () => {
+  it("treats rate limits, oversized requests and 5xx as retryable capacity errors", () => {
+    expect(isProviderCapacityError({ status: 429 })).toBe(true);
+    expect(isProviderCapacityError({ status: 413 })).toBe(true);
+    expect(isProviderCapacityError({ status: 503 })).toBe(true);
+    expect(isProviderCapacityError({ message: "Rate limit reached for tokens per minute" })).toBe(
+      true,
+    );
+    expect(isProviderCapacityError({ message: "Please reduce the length of the messages" })).toBe(
+      false,
+    );
+  });
+
+  it("does not treat auth or schema errors as capacity problems", () => {
+    expect(isProviderCapacityError({ status: 401 })).toBe(false);
+    expect(isProviderCapacityError({ status: 400, message: "invalid api key" })).toBe(false);
+    expect(isProviderCapacityError(undefined)).toBe(false);
   });
 });

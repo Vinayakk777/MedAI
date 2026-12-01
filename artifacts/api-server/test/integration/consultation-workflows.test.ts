@@ -618,6 +618,87 @@ describe("consultation workflows", () => {
     expect(fake().getRows("documentChunks")).toHaveLength(0);
   });
 
+  it("recalls a document uploaded earlier when a follow-up has no attachment", async () => {
+    seedConversation();
+    fake().seed("chatAttachments", {
+      id: "pdf-prior",
+      userId: "user-a",
+      conversationId: "conv-1",
+      kind: "pdf",
+      storageKey: "chat-attachments/user-a/report.pdf",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      size: 900,
+      pageCount: 1,
+      extractionStatus: "completed",
+      createdAt: new Date("2025-01-02T00:00:00Z"),
+    });
+    fake().seed("chatAttachmentPages", [
+      {
+        attachmentId: "pdf-prior",
+        pageNumber: 3,
+        text: "TSH 4.2 mIU/L, reference range 0.4-4.0 mIU/L.",
+        extractionMethod: "pdf_text",
+      },
+    ]);
+
+    const res = await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", { content: "Explain that PDF report I uploaded." }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(llmMock.generateStructured).toHaveBeenCalledOnce();
+    const call = llmMock.generateStructured.mock.calls[0][0];
+    expect(call.systemPrompt).toContain("TSH 4.2 mIU/L");
+    expect(call.systemPrompt).toContain("report.pdf");
+    // The model must be told the document came from an earlier turn.
+    expect(call.systemPrompt).toContain("earlier in this conversation");
+    // The attachment was not re-sent, so it must not be relinked to a message.
+    expect(
+      fake()
+        .getRows("chatAttachments")
+        .find((a: any) => a.id === "pdf-prior").messageId,
+    ).toBeUndefined();
+
+    await flush();
+  });
+
+  it("does not inject an earlier document into an unrelated symptom question", async () => {
+    seedConversation();
+    fake().seed("chatAttachments", {
+      id: "pdf-prior",
+      userId: "user-a",
+      conversationId: "conv-1",
+      kind: "pdf",
+      storageKey: "chat-attachments/user-a/report.pdf",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      size: 900,
+      pageCount: 1,
+      extractionStatus: "completed",
+      createdAt: new Date("2025-01-02T00:00:00Z"),
+    });
+    fake().seed("chatAttachmentPages", [
+      {
+        attachmentId: "pdf-prior",
+        pageNumber: 1,
+        text: "TSH 4.2 mIU/L, reference range 0.4-4.0 mIU/L.",
+        extractionMethod: "pdf_text",
+      },
+    ]);
+
+    await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", { content: "I have had a headache for three days." }),
+    );
+
+    const call = llmMock.generateStructured.mock.calls[0][0];
+    expect(call.systemPrompt).not.toContain("TSH 4.2 mIU/L");
+
+    await flush();
+  });
+
   it("never loads another user's attachment pages into the prompt", async () => {
     seedConversation();
     fake().seed("chatAttachments", [

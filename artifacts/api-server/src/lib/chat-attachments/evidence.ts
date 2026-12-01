@@ -34,6 +34,16 @@ export const MAX_CHARS_PER_PAGE = 1800;
 export const MAX_TOTAL_EVIDENCE_CHARS = 14_000;
 export const MIN_USABLE_PAGE_CHARS = 20;
 
+// A message that talks about a file (rather than a symptom) may be asking about
+// a document uploaded in an earlier turn. Deliberately broad: a false positive
+// only means the most recent document is offered as context.
+const DOCUMENT_REFERENCE_PATTERN =
+  /\b(pdf|document|documents|doc|docs|report|reports|attachment|attachments|attached|upload|uploads|uploaded|scan|scanned|lab|prescription|discharge|summary)\b/i;
+
+export function isDocumentReference(text: string): boolean {
+  return DOCUMENT_REFERENCE_PATTERN.test(text);
+}
+
 export const UNREADABLE_ATTACHMENT_MESSAGE =
   "I couldn't read any text from the attached document. It may be a scanned or protected PDF. Please upload a clearer copy, or paste the relevant text, and I can help with that. If this is urgent, contact a healthcare professional.";
 

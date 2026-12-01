@@ -4,6 +4,7 @@ import {
   buildAttachmentEvidence,
   buildAttachmentQuestionFallback,
   buildUnreadableAttachmentsNotice,
+  isDocumentReference,
 } from "../../src/lib/chat-attachments/evidence";
 import { buildCitationFooter } from "../../src/lib/rag/citationFooter";
 
@@ -125,5 +126,20 @@ describe("attachment prompt helpers", () => {
     const question = buildAttachmentQuestionFallback(["report.pdf"]);
     expect(question).toContain("report.pdf");
     expect(question).toContain("Summarise");
+  });
+});
+
+describe("isDocumentReference", () => {
+  it("recognises follow-up questions about an uploaded file", () => {
+    expect(isDocumentReference("explain me that pdf report which i uploaded")).toBe(true);
+    expect(isDocumentReference("can you read pdf")).toBe(true);
+    expect(isDocumentReference("what does my lab result mean?")).toBe(true);
+    expect(isDocumentReference("summarise the attachment")).toBe(true);
+  });
+
+  it("does not treat an ordinary symptom question as a document reference", () => {
+    expect(isDocumentReference("I have had a headache for three days")).toBe(false);
+    expect(isDocumentReference("what is a normal heart rate?")).toBe(false);
+    expect(isDocumentReference("")).toBe(false);
   });
 });

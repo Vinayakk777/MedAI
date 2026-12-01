@@ -44,22 +44,25 @@ function toClientMsg(m: ServerMessage): Message {
 }
 
 /**
- * Attachment citations are request-scoped to the message that uploaded them,
- * so the nearest preceding user message is the only safe URL source.
+ * A grounded answer can cite a document from the message that uploaded it or
+ * from an earlier message the user referred back to. Collect every preceding
+ * user attachment (nearest first) so the footer can resolve the right URL.
  */
 function findPrecedingUserAttachments(
   messages: Message[],
   index: number,
 ): Attachment[] | undefined {
+  const collected: Attachment[] = [];
   for (let i = index - 1; i >= 0; i--) {
     const candidate = messages[i];
-    if (candidate.role === "user") {
-      return candidate.attachments && candidate.attachments.length > 0
-        ? candidate.attachments
-        : undefined;
+    if (candidate.role !== "user") continue;
+    for (const attachment of candidate.attachments ?? []) {
+      if (!collected.some((existing) => existing.id === attachment.id)) {
+        collected.push(attachment);
+      }
     }
   }
-  return undefined;
+  return collected.length > 0 ? collected : undefined;
 }
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");

@@ -12,7 +12,7 @@ import {
   type ChatAttachmentPage,
   type MessageAttachment,
 } from "@workspace/db";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, gte, sql } from "drizzle-orm";
 import { requireAuth, type AuthRequest } from "../middlewares/requireAuth";
 import { IMAGE_ANALYSIS_SYSTEM_PROMPT } from "../lib/imageGuidance";
 import { analyzeSymptoms } from "../lib/symptomEngine";
@@ -71,10 +71,16 @@ import {
   buildAttachmentEvidence,
   buildAttachmentQuestionFallback,
   buildUnreadableAttachmentsNotice,
+  isDocumentReference,
 } from "../lib/chat-attachments/evidence";
 import { resolveStoredPath } from "../lib/storage/paths";
 
 const MAX_ATTACHMENTS_PER_MESSAGE = 6;
+// How many previously uploaded documents a follow-up question can refer back to.
+const MAX_RECALLED_PDF_DOCUMENTS = 3;
+// An upload whose send never completed leaves the attachment unlinked. Only
+// recently created orphans are treated as "the document the user just uploaded".
+const ORPHANED_ATTACHMENT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 // Attachments written before the PDF rollout used a flat directory with a bare
 // filename as the storage key.
 const LEGACY_CHAT_IMAGE_DIR = path.join(process.cwd(), "uploads", "chat-images");
@@ -373,8 +379,64 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     // Page-level text for PDF attachments. The attachment ids were already
     // verified to belong to this user above, so this cannot read another
     // user's document. Failures degrade to "unreadable", never to an error.
+    //
+    // Attachments are linked to the message they were sent with, so a follow-up
+    // such as "explain the PDF I uploaded" arrives with no attachment ids. When
+    // the message reads like a document reference, fall back to the most recent
+    // PDFs already attached to this conversation, then to this user's recent
+    // orphaned uploads (an upload whose send failed is unlinked again).
+    let recalledPdfs: ChatAttachment[] = [];
+    if (
+      pdfAttachments.length === 0 &&
+      isDocumentReference(content)
+    ) {
+      try {
+        recalledPdfs = await db
+          .select()
+          .from(chatAttachmentsTable)
+          .where(
+            and(
+              eq(chatAttachmentsTable.conversationId, id),
+              eq(chatAttachmentsTable.kind, "pdf"),
+            ),
+          )
+          .orderBy(desc(chatAttachmentsTable.createdAt))
+          .limit(MAX_RECALLED_PDF_DOCUMENTS);
+      } catch (err) {
+        console.error("[conversations] failed to recall conversation documents:", err);
+      }
+
+      if (recalledPdfs.length === 0) {
+        try {
+          recalledPdfs = await db
+            .select()
+            .from(chatAttachmentsTable)
+            .where(
+              and(
+                eq(chatAttachmentsTable.userId, userId),
+                eq(chatAttachmentsTable.kind, "pdf"),
+                isNull(chatAttachmentsTable.conversationId),
+                gte(
+                  chatAttachmentsTable.createdAt,
+                  new Date(Date.now() - ORPHANED_ATTACHMENT_MAX_AGE_MS),
+                ),
+              ),
+            )
+            .orderBy(desc(chatAttachmentsTable.createdAt))
+            .limit(MAX_RECALLED_PDF_DOCUMENTS);
+        } catch (err) {
+          console.error("[conversations] failed to recall orphaned documents:", err);
+        }
+      }
+    }
+
+    // Documents whose extracted text is put in the prompt. Current-message
+    // attachments always win; recalled ones only fill the gap.
+    const evidencePdfs = pdfAttachments.length > 0 ? pdfAttachments : recalledPdfs;
+    const usingRecalledDocuments = pdfAttachments.length === 0 && evidencePdfs.length > 0;
+
     let attachmentPages: ChatAttachmentPage[] = [];
-    if (pdfAttachments.length > 0) {
+    if (evidencePdfs.length > 0) {
       try {
         attachmentPages = await db
           .select()
@@ -382,7 +444,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
           .where(
             inArray(
               chatAttachmentPagesTable.attachmentId,
-              pdfAttachments.map((attachment) => attachment.id),
+              evidencePdfs.map((attachment) => attachment.id),
             ),
           )
           .orderBy(chatAttachmentPagesTable.pageNumber);
@@ -392,7 +454,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     }
 
     const attachmentEvidence = buildAttachmentEvidence(
-      pdfAttachments.map((attachment) => ({
+      evidencePdfs.map((attachment) => ({
         id: attachment.id,
         name: attachment.name,
         kind: attachment.kind,
@@ -405,6 +467,26 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
         extractionMethod: page.extractionMethod,
       })),
     );
+
+    // Diagnostic (no document text): distinguishes "no attachment reached the
+    // server" from "attachment reached the server but produced no usable text".
+    if (evidencePdfs.length > 0 && !attachmentEvidence.evidenceBlock) {
+      logSafetyOutcome(req, {
+        stage: "attachment_retrieval",
+        action: "empty",
+        reason: "no_readable_text",
+        documentCount: evidencePdfs.length,
+        recalled: usingRecalledDocuments,
+        extractionStatuses: evidencePdfs.map(
+          (attachment) => attachment.extractionStatus ?? "unknown",
+        ),
+        pageRows: attachmentPages.length,
+        extractedChars: attachmentPages.reduce(
+          (total, page) => total + (page.text?.length ?? 0),
+          0,
+        ),
+      });
+    }
 
     const effectiveQuestion =
       content ||
@@ -635,16 +717,27 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
         redactions: sanitizedAttachmentEvidence.redactions,
         documentCount: attachmentEvidence.readableDocuments.length,
         citationCount: attachmentEvidence.citations.length,
+        recalled: usingRecalledDocuments,
       });
     }
 
     const unreadableAttachmentsNotice = buildUnreadableAttachmentsNotice(
       attachmentEvidence.unreadableDocuments,
     );
+    // The model must know these were uploaded earlier, or it will answer that the
+    // user never provided a document.
+    const recalledAttachmentsNotice = usingRecalledDocuments
+      ? `## Documents from earlier in this conversation\n\nThe user uploaded ${evidencePdfs
+          .map((attachment) => `"${attachment.name}"`)
+          .join(", ")} earlier in this conversation. They are asking about that ` +
+        `upload now. Treat phrases like "that report", "the PDF", or "the document" as ` +
+        `referring to it, and use the attached document evidence below. Never say the ` +
+        `document was not provided.`
+      : "";
     // No text, no images, and no question: answering from nothing would invite
     // fabrication, so return the deterministic "unreadable" message instead.
     const allDocumentsUnreadable =
-      pdfAttachments.length > 0 &&
+      evidencePdfs.length > 0 &&
       attachmentEvidence.readableDocuments.length === 0 &&
       imageAttachments.length === 0 &&
       !content;
@@ -668,6 +761,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       (evidenceRefs.block ? `\n\n${evidenceRefs.block}` : "") +
       `\n\n${STRUCTURED_ANSWER_INSTRUCTIONS}` +
       (hasImages ? `\n\n${IMAGE_ANALYSIS_SYSTEM_PROMPT}` : "") +
+      (recalledAttachmentsNotice ? `\n\n${recalledAttachmentsNotice}` : "") +
       (attachmentEvidence.evidenceBlock ? `\n\n${ATTACHMENT_EVIDENCE_INSTRUCTIONS}` : "") +
       (unreadableAttachmentsNotice ? `\n\n${unreadableAttachmentsNotice}` : "");
 
@@ -680,10 +774,23 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
 
     let generationUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
 
-    const historyForModel = history.map((m) => ({
-      role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
-      content: m.content,
-    }));
+    // Replay prior turns with the documents they carried, so the model keeps
+    // continuity instead of concluding that no document was ever shared.
+    const historyForModel = history.map((m) => {
+      const documents = (m.attachments ?? []).filter(
+        (attachment) => attachment.type === "document",
+      );
+      const attachmentNote =
+        documents.length > 0
+          ? `\n\n[The user attached ${documents
+              .map((document) => `"${document.name}"`)
+              .join(", ")} with this message.]`
+          : "";
+      return {
+        role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
+        content: `${m.content}${attachmentNote}`,
+      };
+    });
 
     let userContent: string | VisionPart[];
     if (hasImages) {

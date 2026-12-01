@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { padToEmbeddingDimensions } from "../../src/lib/rag/embeddings/embedder";
+import {
+  normalizeEmbedding,
+  padToEmbeddingDimensions,
+} from "../../src/lib/rag/embeddings/embedder";
 import { EMBEDDING_DIMENSIONS } from "@workspace/db";
 
 function cosine(a: number[], b: number[]): number {
@@ -40,5 +43,27 @@ describe("padToEmbeddingDimensions", () => {
 
   it("does not fabricate an embedding from an empty result", () => {
     expect(padToEmbeddingDimensions([])).toEqual([]);
+  });
+});
+
+describe("normalizeEmbedding", () => {
+  it("scales a vector to unit length without changing its direction", () => {
+    const normalized = normalizeEmbedding([3, 4]);
+    expect(normalized[0]).toBeCloseTo(0.6, 12);
+    expect(normalized[1]).toBeCloseTo(0.8, 12);
+  });
+
+  it("leaves zero and non-finite vectors untouched", () => {
+    expect(normalizeEmbedding([0, 0])).toEqual([0, 0]);
+    expect(normalizeEmbedding([])).toEqual([]);
+  });
+
+  it("preserves cosine similarity while normalizing", () => {
+    const a = [0.2, 0.9, -0.4, 0.1];
+    const b = [0.7, -0.1, 0.3, 0.8];
+    expect(cosine(normalizeEmbedding(a), normalizeEmbedding(b))).toBeCloseTo(
+      cosine(a, b),
+      12,
+    );
   });
 });

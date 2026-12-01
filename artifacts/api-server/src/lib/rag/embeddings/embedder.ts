@@ -18,6 +18,19 @@ export function padToEmbeddingDimensions(values: number[]): number[] {
   return values.concat(new Array(EMBEDDING_DIMENSIONS - values.length).fill(0));
 }
 
+/**
+ * L2-normalizes an embedding. Gemini's docs require manual normalization when
+ * requesting a truncated dimensionality (`gemini-embedding-001`), and it also
+ * keeps mixed-provider vectors on the same scale.
+ */
+export function normalizeEmbedding(values: number[]): number[] {
+  let norm = 0;
+  for (const value of values) norm += value * value;
+  norm = Math.sqrt(norm);
+  if (!Number.isFinite(norm) || norm === 0) return values;
+  return values.map((value) => value / norm);
+}
+
 // ─── Google AI Free Embedding Provider ───
 
 export class GoogleAIEmbedder implements EmbeddingProvider {
@@ -25,8 +38,12 @@ export class GoogleAIEmbedder implements EmbeddingProvider {
   readonly dimensions = EMBEDDING_DIMENSIONS;
   private apiKey: string;
 
-  constructor(params?: { apiKey?: string }) {
-    this.model = "text-embedding-004";
+  constructor(params?: { apiKey?: string; model?: string }) {
+    // `text-embedding-004` (and `embedding-001`) were retired and now return
+    // 404 NOT_FOUND. `gemini-embedding-001` is the current stable model and
+    // supports `outputDimensionality`, so it can emit 1536 dims directly.
+    this.model =
+      params?.model ?? process.env.GOOGLE_EMBEDDING_MODEL ?? "gemini-embedding-001";
     this.apiKey = params?.apiKey ?? process.env.GOOGLE_AI_API_KEY ?? "";
   }
 
@@ -39,13 +56,16 @@ export class GoogleAIEmbedder implements EmbeddingProvider {
       body: JSON.stringify({
         model: `models/${this.model}`,
         content: { parts: [{ text: cleaned }] },
+        // Match the pgvector column width exactly.
+        outputDimensionality: EMBEDDING_DIMENSIONS,
       }),
     });
     if (!response.ok) {
       throw new Error(`Google AI embedding failed: ${response.status} ${await response.text()}`);
     }
-    const data = await response.json() as any;
-    return padToEmbeddingDimensions(data?.embedding?.values ?? []);
+    const data = (await response.json()) as any;
+    const values = Array.isArray(data?.embedding?.values) ? data.embedding.values : [];
+    return padToEmbeddingDimensions(normalizeEmbedding(values));
   }
 
   async generateEmbeddings(batch: string[]): Promise<number[][]> {
@@ -236,7 +256,7 @@ export function createEmbedder(): EmbeddingProvider {
   }
   // Priority 2: Google AI (free, no credit card needed)
   if (process.env.GOOGLE_AI_API_KEY) {
-    console.log("[embedder] Using Google AI embeddings (768-dim, padded to 1536)");
+    console.log("[embedder] Using Google AI embeddings (gemini-embedding-001, 1536-dim)");
     const inner = new GoogleAIEmbedder({ apiKey: process.env.GOOGLE_AI_API_KEY });
     return new CachedEmbedder(inner);
   }

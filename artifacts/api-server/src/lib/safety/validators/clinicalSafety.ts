@@ -178,12 +178,12 @@ export class ClinicalSafetyValidator implements SafetyValidator {
       }
     }
 
-    // Check for specific dosage recommendations. A negative lookahead keeps
-    // laboratory units ("11.2 g/dL", "38 ug/mL") from reading as a dose, and a
-    // trailing `s?` covers "2 tablets". Lab reports otherwise trip this warning
-    // on almost every value, which used to force a needless rewrite.
+    // Check for specific dosage recommendations. The number must sit in a
+    // dosing phrase ("take 400 mg", "dose of 2 tablets"). A bare number+unit
+    // used to fire on ordinary nutrition advice ("30 g of nuts", "25 g of
+    // fibre"), which forced a needless rewrite of safe diet answers.
     const dosagePattern =
-      /\b\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|ml|tablet|capsule)s?\b(?!\s*\/)/i;
+      /\b(?:take|takes|taking|use|give|administer|dose|dosage|prescribed)\b[^.!?]{0,40}?\b\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|ml|tablet|capsule)s?\b(?!\s*\/)/i;
     const hasDosage = dosagePattern.test(response);
     if (hasDosage && !hasDisclaimer) {
       return {

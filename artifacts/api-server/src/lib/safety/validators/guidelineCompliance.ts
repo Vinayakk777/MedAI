@@ -94,7 +94,14 @@ export class GuidelineComplianceChecker implements SafetyValidator {
     const responseLower = response.toLowerCase();
 
     for (const guideline of this.guidelines) {
-      const conditionMatch = guideline.condition.test(query) || guideline.condition.test(responseLower);
+      // High-severity emergency guidance is only required when the *user* is
+      // asking about that emergency. A preventive diet answer can legitimately
+      // mention "coronary" or "heart attack risk" in passing; forcing
+      // emergency instructions into it produced false safety rewrites.
+      const conditionMatch =
+        guideline.severity === "high"
+          ? guideline.condition.test(query)
+          : guideline.condition.test(query) || guideline.condition.test(responseLower);
       if (!conditionMatch) continue;
 
       const recommendationMet = guideline.recommendation.test(responseLower);

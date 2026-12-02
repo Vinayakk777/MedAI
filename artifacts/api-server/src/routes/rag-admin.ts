@@ -59,6 +59,42 @@ router.get("/rag-admin/embedding-check", requireAdmin, async (_req, res) => {
   }
 });
 
+// ─── Knowledge-base schema diagnostic ───
+// Admin-only. Ingestion can fail because a production table predates a column
+// that the Drizzle schema now inserts, so expose the live column list.
+
+router.get("/rag-admin/schema", requireAdmin, async (_req, res) => {
+  try {
+    const result = await db.execute(sql`
+      SELECT table_name, column_name, data_type, udt_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name IN ('document_chunks', 'medical_documents')
+      ORDER BY table_name, ordinal_position
+    `);
+    const rows = ((result as { rows?: unknown[] }).rows ?? result ?? []) as Array<{
+      table_name: string;
+      column_name: string;
+      data_type: string;
+      udt_name: string;
+    }>;
+    res.json({
+      columns: rows,
+      documentChunks: rows
+        .filter((row) => row.table_name === "document_chunks")
+        .map((row) => `${row.column_name}:${row.udt_name}`),
+      medicalDocuments: rows
+        .filter((row) => row.table_name === "medical_documents")
+        .map((row) => `${row.column_name}:${row.udt_name}`),
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: "Schema inspection failed",
+      detail: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+    });
+  }
+});
+
 // ─── Stats ───
 
 router.get("/rag-admin/stats", requireAdmin, async (_req, res) => {

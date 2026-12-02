@@ -105,3 +105,44 @@ CREATE TABLE IF NOT EXISTS resolved_conditions (
 
 CREATE INDEX IF NOT EXISTS resolved_conditions_user_id_idx
   ON resolved_conditions (user_id);
+
+-- 8. Knowledge-base RAG tables (retrieval + citations)
+--    A database created before the RAG pipeline can be missing columns that
+--    the Drizzle schema now inserts, which makes every chunk insert fail with
+--    "column ... does not exist". Add them idempotently.
+CREATE EXTENSION IF NOT EXISTS vector;
+
+ALTER TABLE IF EXISTS document_chunks
+  ADD COLUMN IF NOT EXISTS source_id uuid,
+  ADD COLUMN IF NOT EXISTS content_preview text,
+  ADD COLUMN IF NOT EXISTS section text,
+  ADD COLUMN IF NOT EXISTS subsection text,
+  ADD COLUMN IF NOT EXISTS heading text,
+  ADD COLUMN IF NOT EXISTS word_count integer DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS page_number integer,
+  ADD COLUMN IF NOT EXISTS embedding vector(1536),
+  ADD COLUMN IF NOT EXISTS metadata jsonb DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS tags jsonb DEFAULT '[]'::jsonb;
+
+ALTER TABLE IF EXISTS medical_documents
+  ADD COLUMN IF NOT EXISTS source_id uuid,
+  ADD COLUMN IF NOT EXISTS description text,
+  ADD COLUMN IF NOT EXISTS category text DEFAULT 'general',
+  ADD COLUMN IF NOT EXISTS document_type text DEFAULT 'text',
+  ADD COLUMN IF NOT EXISTS url text,
+  ADD COLUMN IF NOT EXISTS publication_date timestamp,
+  ADD COLUMN IF NOT EXISTS version text,
+  ADD COLUMN IF NOT EXISTS author text,
+  ADD COLUMN IF NOT EXISTS language text DEFAULT 'en',
+  ADD COLUMN IF NOT EXISTS tags jsonb DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS metadata jsonb DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS raw_content text,
+  ADD COLUMN IF NOT EXISTS chunk_count integer DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS is_indexed boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_archived boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS checksum text;
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_document_id
+  ON document_chunks (document_id);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_fts
+  ON document_chunks USING GIN (to_tsvector('english', content));

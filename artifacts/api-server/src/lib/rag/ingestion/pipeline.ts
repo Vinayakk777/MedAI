@@ -10,10 +10,32 @@ import { EmbeddingProvider, IngestionResult } from "../types";
 import { getChunker, getAllChunkers } from "./chunkingStrategy";
 import { getActiveProviders, fetchFromProvider } from "../providers/knowledgeSourceProvider";
 
-/** Truncated, single-line error text safe to return to an admin caller. */
+/**
+ * Truncated, single-line error text safe to return to an admin caller.
+ *
+ * Drizzle wraps driver failures in a `DrizzleQueryError` whose message is the
+ * SQL that failed; the actual Postgres reason (for example "column ... does not
+ * exist") lives on `cause`. Include both so a schema problem is diagnosable.
+ */
 function errorMessage(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/\s+/g, " ").slice(0, 300);
+  const parts: string[] = [];
+  const push = (value: unknown) => {
+    if (!value) return;
+    const text = value instanceof Error ? value.message : String(value);
+    if (text && !parts.includes(text)) parts.push(text);
+  };
+
+  push(err);
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  push(cause);
+  if (cause && typeof cause === "object") {
+    const pg = cause as { code?: string; detail?: string; hint?: string };
+    if (pg.code) parts.push(`code=${pg.code}`);
+    if (pg.detail) parts.push(`detail=${pg.detail}`);
+    if (pg.hint) parts.push(`hint=${pg.hint}`);
+  }
+
+  return parts.join(" | ").replace(/\s+/g, " ").slice(0, 600);
 }
 
 export interface IngestionPipelineOptions {

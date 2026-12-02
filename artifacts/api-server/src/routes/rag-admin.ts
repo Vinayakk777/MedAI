@@ -225,18 +225,60 @@ router.get("/rag-admin/retrieval-probe", requireAdmin, async (req, res) => {
     return;
   }
   try {
-    const engine = new HybridSearchEngine(
-      new PgVectorStore(),
-      createEmbedder(),
-    );
+    const store = new PgVectorStore();
+    const engine = new HybridSearchEngine(store, createEmbedder());
     const result = await engine.diagnose({ query, topK: 5 });
-    res.json({ query, ...result });
+    res.json({ query, ...result, vectorError: store.lastError });
   } catch (err) {
     res.status(500).json({
       error: "Retrieval probe failed",
       detail: (err instanceof Error ? err.message : String(err)).slice(0, 400),
     });
   }
+});
+
+// ─── Vector branch probe ───
+// Admin-only. Reports whether embeddings are stored and whether the cosine
+// (`<=>`) query itself succeeds, so a silent pgvector failure is visible.
+
+router.get("/rag-admin/vector-probe", requireAdmin, async (req, res) => {
+  const query = String(req.query.q ?? "normal resting heart rate").trim();
+  const out: Record<string, unknown> = { query };
+  try {
+    const stats = await db.execute(sql`
+      SELECT
+        count(*)::int AS chunks,
+        count(embedding)::int AS with_embedding,
+        min(vector_dims(embedding)) AS min_dims,
+        max(vector_dims(embedding)) AS max_dims
+      FROM document_chunks
+    `);
+    out.stats = (stats as { rows?: unknown[] }).rows?.[0] ?? null;
+  } catch (err) {
+    out.statsError = (err instanceof Error ? err.message : String(err)).slice(0, 400);
+  }
+
+  try {
+    const embedder = createEmbedder();
+    const embedding = await embedder.generateEmbedding(query);
+    out.embeddingDims = embedding.length;
+    const vec = `[${embedding.join(",")}]`;
+    const rows = await db.execute(sql`
+      SELECT dc.id, 1 - (dc.embedding <=> ${sql.raw(vec)}::vector) AS score
+      FROM document_chunks dc
+      WHERE dc.embedding IS NOT NULL
+      ORDER BY dc.embedding <=> ${sql.raw(vec)}::vector ASC
+      LIMIT 5
+    `);
+    out.top = ((rows as { rows?: unknown[] }).rows ?? []).map((row) => {
+      const r = row as { id: string; score: number | string };
+      return { id: r.id, score: Number(r.score) };
+    });
+  } catch (err) {
+    out.searchError = (err instanceof Error ? err.message : String(err)).slice(0, 400);
+  }
+
+  res.json(out);
 });
 
 // ─── Stats ───

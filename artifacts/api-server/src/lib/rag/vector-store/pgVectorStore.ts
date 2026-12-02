@@ -5,6 +5,8 @@ import { VectorSearchQuery, VectorSearchResult } from "../types";
 
 export class PgVectorStore extends BaseVectorStore {
   readonly name = "pgvector";
+  /** Last vector-search failure, exposed for admin diagnostics. */
+  lastError: string | null = null;
 
   async ensureCollection(): Promise<void> {
     try {
@@ -36,6 +38,7 @@ export class PgVectorStore extends BaseVectorStore {
   }
 
   async search(query: VectorSearchQuery): Promise<VectorSearchResult[]> {
+    this.lastError = null;
     const topK = query.topK ?? 10;
     const minScore = query.minScore ?? 0.5;
     const embedding = query.embedding;
@@ -110,6 +113,7 @@ export class PgVectorStore extends BaseVectorStore {
         "[rag] vector search failed:",
         err instanceof Error ? err.message : String(err),
       );
+      this.lastError = (err instanceof Error ? err.message : String(err)).slice(0, 400);
       return [];
     }
   }

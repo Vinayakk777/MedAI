@@ -158,7 +158,7 @@ describe("MedicalConsistencyChecker", () => {
   const labEvidence = [
     "Hematocrit 34.1 % (38.8 - 50.0) LOW",
     "Transferrin sat. 9 % (15 - 50) LOW",
-    "Ferritin 8 ng/mL (15 - 150) LOW",
+    "Creatinine 1.2 mg/dL (0.6 - 1.3) NORMAL",
   ].join("\n");
 
   function withEvidence() {
@@ -175,11 +175,8 @@ describe("MedicalConsistencyChecker", () => {
     expect(results.filter((r) => r.status === "failed")).toHaveLength(0);
   });
 
-  it("still flags a value that matches no evidence", async () => {
-    const results = await validator.validate(
-      "Transferrin saturation is 60 %.",
-      withEvidence(),
-    );
+  it("still flags a measured value that matches no evidence", async () => {
+    const results = await validator.validate("Creatinine is 4.8 mg/dL.", withEvidence());
 
     const contradiction = results.find((r) => r.status === "failed");
     expect(contradiction?.message).toContain("Numerical contradiction");

@@ -83,10 +83,10 @@ export class PgVectorStore extends BaseVectorStore {
           dc.section,
           dc.heading,
           dc.metadata,
-          1 - (dc.embedding <=> ${sql.raw(embeddingStr)}::vector) as "score"
+          1 - (dc.embedding <=> ${embeddingStr}::vector) as "score"
         FROM document_chunks dc
         ${whereClause}
-        ORDER BY dc.embedding <=> ${sql.raw(embeddingStr)}::vector ASC
+        ORDER BY dc.embedding <=> ${embeddingStr}::vector ASC
         LIMIT ${topK}
       `);
 

@@ -264,10 +264,10 @@ router.get("/rag-admin/vector-probe", requireAdmin, async (req, res) => {
     out.embeddingDims = embedding.length;
     const vec = `[${embedding.join(",")}]`;
     const rows = await db.execute(sql`
-      SELECT dc.id, 1 - (dc.embedding <=> ${sql.raw(vec)}::vector) AS score
+      SELECT dc.id, 1 - (dc.embedding <=> ${vec}::vector) AS score
       FROM document_chunks dc
       WHERE dc.embedding IS NOT NULL
-      ORDER BY dc.embedding <=> ${sql.raw(vec)}::vector ASC
+      ORDER BY dc.embedding <=> ${vec}::vector ASC
       LIMIT 5
     `);
     out.top = ((rows as { rows?: unknown[] }).rows ?? []).map((row) => {

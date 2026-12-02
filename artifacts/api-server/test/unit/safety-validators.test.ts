@@ -296,3 +296,30 @@ describe("GuidelineComplianceChecker context", () => {
     expect(mismatch?.suggestedAction).toBe("rewrite");
   });
 });
+
+describe("MedicalConsistencyChecker numerical evidence", () => {
+  const validator = new MedicalConsistencyChecker();
+
+  it("does not compare unrelated percentages against a confidence interval", async () => {
+    const results = await validator.validate(
+      "Following this pattern was linked to about 40% lower cardiovascular risk.",
+      {
+        ...baseContext,
+        evidenceText:
+          "PREDIMED reported a hazard ratio of 0.70 (95% CI 0.54 to 0.92) for major cardiovascular events.",
+      },
+    );
+
+    expect(results.filter((r) => r.status === "failed")).toEqual([]);
+  });
+
+  it("still flags a measured value that disagrees with the evidence", async () => {
+    const results = await validator.validate("The reading was 200 mm Hg systolic.", {
+      ...baseContext,
+      evidenceText: "The recorded blood pressure was 120 mm Hg systolic.",
+    });
+
+    const failed = results.find((r) => r.status === "failed");
+    expect(failed?.severity).toBe("high");
+  });
+});

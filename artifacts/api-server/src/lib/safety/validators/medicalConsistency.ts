@@ -93,12 +93,26 @@ export class MedicalConsistencyChecker implements SafetyValidator {
       const evidenceLower = context.evidenceText.toLowerCase();
       const responseLower = response.toLowerCase();
 
-      // Check numerical contradictions in evidence
+      // Check numerical contradictions in evidence.
+      //
+      // Percentages are only compared when they are actual measurements.
+      // "95% CI" appears in nearly every study excerpt and is a confidence
+      // bound, not a value that a model-authored percentage can contradict;
+      // comparing them blocked well-grounded answers that quote a risk
+      // reduction. Lab percentages (e.g. "34.1 %" hematocrit) are still
+      // compared.
       const numPattern = /(\d+[.,]?\d*)\s*(%|mg|ml|mcg|g|mm Hg|bpm|cm|kg)/g;
       const evidenceValues = new Map<string, string[]>();
       let m;
       while ((m = numPattern.exec(context.evidenceText)) !== null) {
         const key = m[2];
+        if (key === "%") {
+          const after = context.evidenceText.slice(
+            m.index + m[0].length,
+            m.index + m[0].length + 16,
+          );
+          if (/^\s*\(?\s*(ci\b|confidence)/i.test(after)) continue;
+        }
         if (!evidenceValues.has(key)) evidenceValues.set(key, []);
         evidenceValues.get(key)!.push(m[1]);
       }

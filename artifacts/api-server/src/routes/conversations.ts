@@ -1083,6 +1083,13 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     deliveryGateReason = gate.reason;
     state.finalResponse = deliveredText;
 
+    // Safe diagnostic: an identifier the model wrote that does not trace back
+    // to retrieved evidence (never the answer or query text itself). Captured
+    // so a production fallback is diagnosable without server log access.
+    const citationIssues = gate.citationValidation.issues.slice(0, 5).map((issue) =>
+      issue.slice(0, 200),
+    );
+
     logSafetyOutcome(req, {
       stage: "delivery",
       action: gate.safe ? "delivered" : "fallback",
@@ -1091,6 +1098,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       safetyStatus: safetyEvaluation?.overallStatus ?? "unavailable",
       citationCount: ragCitations.length,
       citationValid: gate.citationValidation.valid,
+      citationIssues,
       fallbackUsed: !gate.safe,
       riskLevel: riskClassification?.riskLevel ?? "unknown",
     });
@@ -1493,7 +1501,9 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
             llmModel: hasImages ? config.visionModel : config.chatModel,
             responseLatencyMs: 0,
             safetyInterventions: 0,
-            validationOutcome: deliveryGateReason,
+            validationOutcome: citationIssues.length
+              ? `${deliveryGateReason} [${citationIssues.join("; ")}]`
+              : deliveryGateReason,
             retrievalConfig: {
               chunksRetrieved: ragCitations.length,
               fusion: "weighted",

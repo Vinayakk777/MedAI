@@ -70,6 +70,14 @@ export class IngestionPipeline {
     metadata?: Record<string, unknown>;
     chunkerName?: string;
     chunkOptions?: { maxChunkSize?: number; chunkOverlap?: number };
+    /**
+     * Re-indexing deletes the old chunks and then re-ingests the same document.
+     * Duplicate detection would otherwise match the document's own checksum and
+     * return success without writing a single chunk.
+     */
+    skipDuplicateCheck?: boolean;
+    /** Update this document row in place instead of inserting a new one. */
+    reuseDocumentId?: string;
   }): Promise<IngestionResult> {
     const chunker = getChunker(params.chunkerName ?? "recursive_character");
     if (!chunker) {
@@ -92,7 +100,7 @@ export class IngestionPipeline {
     // Duplicate detection: check if a document with the same title and organization already exists
     const pmcid = params.metadata?.pmcid as string | undefined;
     const existingChecksum = pmcid ? `pmcid:${pmcid}` : undefined;
-    if (existingChecksum) {
+    if (existingChecksum && !params.skipDuplicateCheck && !params.reuseDocumentId) {
       const [existing] = await db
         .select({ id: medicalDocumentsTable.id, chunkCount: medicalDocumentsTable.chunkCount })
         .from(medicalDocumentsTable)
@@ -108,26 +116,36 @@ export class IngestionPipeline {
       }
     }
 
-    // Create document record
-    const [doc] = await db
-      .insert(medicalDocumentsTable)
-      .values({
-        sourceId: params.sourceId ?? null,
-        title: params.title,
-        organization: params.organization,
-        rawContent: params.content,
-        category: params.category ?? "general",
-        documentType: params.documentType ?? "text",
-        publicationDate: params.publicationDate ?? null,
-        version: params.version ?? null,
-        tags: params.tags ?? [],
-        url: params.url ?? null,
-        author: params.author ?? null,
-        metadata: params.metadata ?? {},
-        checksum: pmcid ? `pmcid:${pmcid}` : null,
-        isIndexed: false,
-      })
-      .returning();
+    // Create or update the document record. Re-indexing reuses the existing
+    // row: creating a second document with the same checksum would leave the
+    // original unindexed and make the replacement invisible to its viewers.
+    const documentValues = {
+      sourceId: params.sourceId ?? null,
+      title: params.title,
+      organization: params.organization,
+      rawContent: params.content,
+      category: params.category ?? "general",
+      documentType: params.documentType ?? "text",
+      publicationDate: params.publicationDate ?? null,
+      version: params.version ?? null,
+      tags: params.tags ?? [],
+      url: params.url ?? null,
+      author: params.author ?? null,
+      metadata: params.metadata ?? {},
+      checksum: pmcid ? `pmcid:${pmcid}` : null,
+      isIndexed: false,
+    };
+
+    const [doc] = params.reuseDocumentId
+      ? await db
+          .update(medicalDocumentsTable)
+          .set(documentValues)
+          .where(eq(medicalDocumentsTable.id, params.reuseDocumentId))
+          .returning()
+      : await db
+          .insert(medicalDocumentsTable)
+          .values(documentValues)
+          .returning();
 
     // Chunk. A chunker failure is reported, not thrown: callers such as live
     // PubMed ingestion must continue with the next article, and the partially
@@ -137,9 +155,17 @@ export class IngestionPipeline {
         await db
           .delete(documentChunksTable)
           .where(eq(documentChunksTable.documentId, doc.id));
-        await db
-          .delete(medicalDocumentsTable)
-          .where(eq(medicalDocumentsTable.id, doc.id));
+        if (params.reuseDocumentId) {
+          // Keep the document itself; only drop the failed re-index attempt.
+          await db
+            .update(medicalDocumentsTable)
+            .set({ isIndexed: false, chunkCount: 0 })
+            .where(eq(medicalDocumentsTable.id, doc.id));
+        } else {
+          await db
+            .delete(medicalDocumentsTable)
+            .where(eq(medicalDocumentsTable.id, doc.id));
+        }
       } catch {
         // best-effort cleanup
       }
@@ -343,6 +369,7 @@ export class IngestionPipeline {
       tags: doc.tags ?? [],
       url: doc.url ?? undefined,
       metadata: doc.metadata as Record<string, unknown> | undefined,
+      reuseDocumentId: documentId,
     });
   }
 
@@ -355,7 +382,15 @@ export class IngestionPipeline {
     const results: IngestionResult[] = [];
     for (const doc of docs) {
       const result = await this.reIndexDocument(doc.id);
-      if (result) results.push(result);
+      results.push(
+        result ?? {
+          documentId: doc.id,
+          title: doc.title,
+          chunkCount: 0,
+          success: false,
+          error: "missing_raw_content",
+        },
+      );
     }
     return results;
   }

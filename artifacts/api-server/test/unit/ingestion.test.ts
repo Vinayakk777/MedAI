@@ -312,7 +312,7 @@ describe("IngestionPipeline lifecycle", () => {
     await expect(pipeline.reIndexDocument("missing")).resolves.toBeNull();
   });
 
-  it("re-indexing currently inserts a replacement document (characterisation)", async () => {
+  it("re-indexes a document in place instead of inserting a duplicate", async () => {
     const original = fake().seed("medicalDocuments", {
       id: "doc-original",
       title: "Original",
@@ -336,11 +336,36 @@ describe("IngestionPipeline lifecycle", () => {
     const result = await pipeline.reIndexDocument(original.id);
 
     expect(result?.success).toBe(true);
-    // The implementation deletes old chunks but calls ingestDocument(), which
-    // creates a new document row instead of updating the original in place.
-    expect(fake().getRows("medicalDocuments")).toHaveLength(2);
-    expect(fake().getRows("documentChunks").every((c) => c.documentId !== original.id)).toBe(true);
-    expect(result?.documentId).not.toBe(original.id);
+    expect(result?.documentId).toBe(original.id);
+    // The original row is reused, so viewers keep pointing at the same id.
+    expect(fake().getRows("medicalDocuments")).toHaveLength(1);
+    expect(fake().getRows("documentChunks").every((c) => c.documentId === original.id)).toBe(true);
+    expect(fake().getRows("documentChunks").length).toBeGreaterThan(0);
+  });
+
+  it("re-indexes a PubMed document despite its own checksum", async () => {
+    // Duplicate detection keyed on `pmcid:<id>` used to match the document
+    // being re-indexed, so the call returned success with zero chunks after the
+    // old chunks had already been deleted.
+    const original = fake().seed("medicalDocuments", {
+      id: "doc-pmc",
+      title: "PubMed article",
+      organization: "PubMed",
+      rawContent: sampleContent,
+      metadata: { pmcid: "PMC123" },
+      checksum: "pmcid:PMC123",
+      isIndexed: false,
+      chunkCount: 0,
+    })[0];
+
+    const pipeline = new IngestionPipeline(createEmbedder());
+    const result = await pipeline.reIndexDocument(original.id);
+
+    expect(result?.success).toBe(true);
+    expect(result?.documentId).toBe(original.id);
+    expect(result?.chunkCount).toBeGreaterThan(0);
+    expect(fake().getRows("medicalDocuments")).toHaveLength(1);
+    expect(fake().getRows("documentChunks").length).toBeGreaterThan(0);
   });
 
   it("deletes chunks and archives a document", async () => {

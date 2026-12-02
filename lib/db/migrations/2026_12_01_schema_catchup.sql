@@ -233,3 +233,99 @@ BEGIN
     END;
   END IF;
 END $$;
+
+-- 11. Repair knowledge-base foreign keys re-pointed by the user_documents
+--     rename. `ALTER TABLE medical_documents RENAME TO user_documents` moved
+--     every inbound FK with it, so document_chunks.document_id (and
+--     citation_records.document_id) still reference the upload table. A chunk
+--     insert for the knowledge base then fails with SQLSTATE 23503, which
+--     surfaced as the opaque `chunk_persist_failed` and left every document
+--     with zero chunks.
+--
+--     Each step is guarded so a partial repair cannot abort the rest of the
+--     migration, and constraints are added NOT VALID then validated separately
+--     (new rows are enforced immediately; legacy orphans only block validation).
+DO $$
+DECLARE
+  pair record;
+  con_name text;
+  attnum smallint;
+BEGIN
+  FOR pair IN
+    SELECT * FROM (VALUES
+      ('document_chunks',  'document_id', 'medical_documents', 'CASCADE'),
+      ('citation_records', 'document_id', 'medical_documents', 'CASCADE'),
+      ('document_chunks',  'source_id',   'knowledge_sources', 'SET NULL'),
+      ('citation_records', 'source_id',   'knowledge_sources', 'SET NULL')
+    ) AS t(child, column_name, parent, on_delete)
+  LOOP
+    IF to_regclass('public.' || pair.child) IS NULL
+       OR to_regclass('public.' || pair.parent) IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    SELECT a.attnum INTO attnum
+    FROM pg_attribute a
+    WHERE a.attrelid = to_regclass('public.' || pair.child)
+      AND a.attname = pair.column_name
+      AND a.attnum > 0
+      AND NOT a.attisdropped;
+    IF attnum IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    -- Drop any FK on this column that points at the wrong parent table.
+    FOR con_name IN
+      SELECT con.conname
+      FROM pg_constraint con
+      WHERE con.conrelid = to_regclass('public.' || pair.child)
+        AND con.contype = 'f'
+        AND con.conkey = ARRAY[attnum]
+        AND con.confrelid <> to_regclass('public.' || pair.parent)
+    LOOP
+      BEGIN
+        EXECUTE format(
+          'ALTER TABLE public.%I DROP CONSTRAINT %I',
+          pair.child, con_name
+        );
+      EXCEPTION WHEN others THEN
+        RAISE NOTICE 'FK % on %.% not dropped: %',
+          con_name, pair.child, pair.column_name, SQLERRM;
+      END;
+    END LOOP;
+
+    SELECT con.conname INTO con_name
+    FROM pg_constraint con
+    WHERE con.conrelid = to_regclass('public.' || pair.child)
+      AND con.contype = 'f'
+      AND con.confrelid = to_regclass('public.' || pair.parent)
+      AND con.conkey = ARRAY[attnum]
+    LIMIT 1;
+
+    IF con_name IS NULL THEN
+      con_name := pair.child || '_' || pair.column_name || '_fkey';
+      BEGIN
+        EXECUTE format(
+          'ALTER TABLE public.%I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES public.%I(id) ON DELETE %s NOT VALID',
+          pair.child, con_name, pair.column_name, pair.parent, pair.on_delete
+        );
+      EXCEPTION WHEN others THEN
+        RAISE NOTICE 'FK %.% not added: %',
+          pair.child, pair.column_name, SQLERRM;
+        con_name := NULL;
+      END;
+    END IF;
+
+    IF con_name IS NOT NULL THEN
+      BEGIN
+        EXECUTE format(
+          'ALTER TABLE public.%I VALIDATE CONSTRAINT %I',
+          pair.child, con_name
+        );
+      EXCEPTION WHEN others THEN
+        RAISE NOTICE 'FK % on %.% left NOT VALID: %',
+          con_name, pair.child, pair.column_name, SQLERRM;
+      END;
+    END IF;
+  END LOOP;
+END $$;

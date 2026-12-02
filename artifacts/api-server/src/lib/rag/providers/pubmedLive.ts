@@ -43,12 +43,24 @@ async function articleExists(pmcid: string): Promise<boolean> {
     .select({
       id: medicalDocumentsTable.id,
       isIndexed: medicalDocumentsTable.isIndexed,
+      isArchived: medicalDocumentsTable.isArchived,
       chunkCount: medicalDocumentsTable.chunkCount,
     })
     .from(medicalDocumentsTable)
     .where(eq(medicalDocumentsTable.checksum, checksum))
     .limit(1);
   if (!existing) return false;
+
+  // An archived row (deleted by an admin) must not keep blocking re-ingestion;
+  // the checksum is unique, so the row has to be removed before re-adding.
+  if (existing.isArchived) {
+    await db
+      .delete(medicalDocumentsTable)
+      .where(eq(medicalDocumentsTable.id, existing.id))
+      .catch(() => undefined);
+    return false;
+  }
+
   if (existing.isIndexed || (existing.chunkCount ?? 0) > 0) return true;
 
   // Stale, unusable row from an earlier failed run.
@@ -61,12 +73,60 @@ async function articleExists(pmcid: string): Promise<boolean> {
 
 // ─── Search PubMed Central ───
 
-async function searchPMC(query: string, limit: number): Promise<string[]> {
-  const url = `${NCBI_BASE}/esearch.fcgi?db=pmc&term=${encodeURIComponent(query + " AND open access[filter]")}&retmax=${limit}&retmode=json`;
+/**
+ * PubMed's relevance ranking works best on a short set of content words, not a
+ * full natural-language question. Without this, "What does recent research say
+ * about the Mediterranean diet and cardiovascular risk?" was ANDing the
+ * question words and returning unrelated articles (e.g. a paediatric exercise
+ * guideline), whose reference lists then became "evidence".
+ */
+const STOPWORDS = new Set([
+  "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had",
+  "her", "was", "one", "our", "out", "has", "have", "what", "when", "where",
+  "who", "why", "how", "does", "did", "with", "about", "from", "that", "this",
+  "these", "those", "there", "their", "them", "then", "than", "into", "over",
+  "such", "some", "more", "most", "much", "very", "should", "would", "could",
+  "recent", "research", "study", "studies", "say", "says", "tell", "give",
+  "please", "explain", "mean", "means", "risk", "risks",
+]);
+
+export function buildSearchTerms(query: string): string[] {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const raw of query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/)) {
+    if (raw.length < 3 || STOPWORDS.has(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    terms.push(raw);
+    if (terms.length >= 8) break;
+  }
+  return terms;
+}
+
+async function esearch(term: string, limit: number): Promise<string[]> {
+  const url =
+    `${NCBI_BASE}/esearch.fcgi?db=pmc&term=${encodeURIComponent(term)}` +
+    `&retmax=${limit}&retmode=json&sort=relevance`;
   const res = await fetch(url);
   if (!res.ok) return [];
-  const data = await res.json() as any;
+  const data = (await res.json()) as any;
   return data?.esearchresult?.idlist || [];
+}
+
+async function searchPMC(query: string, limit: number): Promise<string[]> {
+  const terms = buildSearchTerms(query);
+  const filter = "AND open access[filter]";
+
+  // Prefer a precise AND query so every result covers the topic. Natural
+  // questions with many content words can legitimately have no match, so fall
+  // back to OR rather than returning nothing.
+  if (terms.length > 0) {
+    const andIds = await esearch(`${terms.join(" AND ")} ${filter}`, limit);
+    if (andIds.length > 0) return andIds;
+    return esearch(`${terms.join(" OR ")} ${filter}`, limit);
+  }
+
+  const fallback = query.replace(/"/g, " ").trim();
+  return fallback ? esearch(`${fallback} ${filter}`, limit) : [];
 }
 
 // ─── Fetch metadata ───
@@ -105,10 +165,24 @@ async function fetchFullText(pmcid: string): Promise<string> {
   }
 }
 
-function extractText(xml: string): string {
-  let text = xml
-    .replace(/<xref[^>]*>.*?<\/xref>/g, "")
-    .replace(/<ref[^>]*>.*?<\/ref>/g, "")
+export function extractText(xml: string): string {
+  // Prefer the JATS <body> element. Everything after it lives in <back>, which
+  // holds the reference list, acknowledgements and supplementary material.
+  // Ingesting that section produced "evidence" such as "43 12 1521 1528
+  // 10.1111/pace.14085 33020927…", which the model correctly refused to use.
+  const bodyMatch = xml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  let region = bodyMatch
+    ? bodyMatch[1]
+    : xml.replace(/<back\b[^>]*>[\s\S]*?<\/back>/gi, " ");
+
+  let text = region
+    .replace(/<ref-list\b[^>]*>[\s\S]*?<\/ref-list>/gi, " ")
+    .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, " ")
+    .replace(/<xref\b[^>]*>[\s\S]*?<\/xref>/gi, " ")
+    .replace(
+      /<(table-wrap|fig|supplementary-material)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      " ",
+    )
     .replace(/<[^>]+>/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -118,18 +192,7 @@ function extractText(xml: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
-  const bodyStart = text.indexOf("Introduction");
-  const refStart = text.indexOf("References");
-
-  if (bodyStart !== -1 && refStart !== -1 && refStart > bodyStart) {
-    text = text.substring(bodyStart, refStart);
-  } else if (bodyStart !== -1) {
-    text = text.substring(bodyStart, bodyStart + 50000);
-  } else {
-    text = text.substring(0, 50000);
-  }
-
-  return text;
+  return text.substring(0, 50000);
 }
 
 // ─── Ingest a single article ───
@@ -215,13 +278,21 @@ export async function liveSearchAndIngest(query: string): Promise<{
     // Fetch full text
     const fullText = await fetchFullText(pmcid);
 
+    // A missing or reference-only extraction is not usable evidence. Ingesting
+    // the title alone would create a one-line "source" that cannot support an
+    // answer, so skip the article and let a future query retry it.
+    if (fullText.length < 800) {
+      skipped++;
+      continue;
+    }
+
     const article: PubMedArticle = {
       pmcid,
       title: meta.title,
       authors: meta.authors,
       journal: meta.journal,
       pubDate: meta.pubDate,
-      content: fullText || meta.title,
+      content: fullText,
       sourceUrl: `${PUBMED_PMC}/articles/PMC${pmcid}/`,
     };
 

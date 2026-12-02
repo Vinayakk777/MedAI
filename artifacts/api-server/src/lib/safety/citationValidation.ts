@@ -25,6 +25,17 @@ function normalize(value: string): string {
     .replace(/\/+$/, "");
 }
 
+/**
+ * PMID/PMCID values are stored by different producers with and without their
+ * prefix ("4055759" from PubMed metadata vs "PMC4055759" in model prose).
+ * Comparing the canonical "PMC<digits>" form prevents a real, retrieved
+ * identifier from being rejected as fabricated.
+ */
+function canonicalPmcid(value: string): string {
+  const digits = value.replace(/^pmc/i, "").replace(/\D/g, "");
+  return digits ? `pmc${digits}` : normalize(value);
+}
+
 function collectKnownIdentifiers(citations: CitationEvidence[]): Set<string> {
   const known = new Set<string>();
   const evidence: string[] = [];
@@ -32,9 +43,17 @@ function collectKnownIdentifiers(citations: CitationEvidence[]): Set<string> {
   for (const citation of citations) {
     if (citation.chunkId) known.add(normalize(citation.chunkId));
     if (citation.documentId) known.add(normalize(citation.documentId));
-    if (citation.pmcid) known.add(normalize(citation.pmcid));
+    if (citation.pmcid) {
+      known.add(normalize(citation.pmcid));
+      known.add(canonicalPmcid(citation.pmcid));
+    }
     if (citation.sourceUrl) known.add(normalize(citation.sourceUrl));
+    // Identifiers can appear in the evidence itself or in the source URL
+    // (e.g. ".../articles/PMC4055759/"), so scan both when collecting what the
+    // model is allowed to reference.
     if (citation.evidenceText) evidence.push(citation.evidenceText);
+    if (citation.sourceUrl) evidence.push(citation.sourceUrl);
+    if (citation.guidelineName) evidence.push(citation.guidelineName);
   }
 
   // Identifiers can also legitimately appear inside the retrieved evidence
@@ -42,6 +61,7 @@ function collectKnownIdentifiers(citations: CitationEvidence[]): Set<string> {
   const combined = evidence.join("\n");
   for (const match of combined.matchAll(PMCID_PATTERN)) {
     known.add(normalize(`PMC${match[1]}`));
+    known.add(canonicalPmcid(match[1]));
   }
   for (const match of combined.matchAll(PMID_PATTERN)) {
     known.add(normalize(`PMID${match[1]}`));

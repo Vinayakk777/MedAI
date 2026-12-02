@@ -64,6 +64,22 @@ describe("citation validation", () => {
     expect(result.issues).toEqual([]);
   });
 
+  it("accepts a PMCID written with a prefix when metadata stores bare digits", () => {
+    // PubMed Live metadata stores "4055759"; the model writes "PMC4055759".
+    const liveCitation: CitationEvidence = {
+      ...citation,
+      pmcid: "4055759",
+      sourceUrl: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4055759/",
+    };
+    const result = validateCitations(
+      "See PMC4055759 for the trial.",
+      [liveCitation],
+    );
+
+    expect(result.valid).toBe(true);
+    expect(result.issues).toEqual([]);
+  });
+
   it("rejects a PMCID that was not retrieved", () => {
     const result = validateCitations("According to PMC999999, this is common.", [citation]);
 

@@ -153,6 +153,17 @@ describe("CitationEngine.buildCitations", () => {
     expect(result.evidenceGroups[0]).toMatchObject({ organization: "WHO", totalRelevance: 0.9 });
   });
 
+  it("labels the final chunk as N/N, not N+1/N", async () => {
+    seedDoc({ id: "doc-1", title: "Guideline" });
+
+    const result = await engine.buildCitations(
+      [ranked({ metadata: { chunkPosition: 1, totalChunks: 5 } })],
+      { text: "q" },
+    );
+
+    expect(result.citations[0].guidelineName).toBe("Guideline [chunk 5/5]");
+  });
+
   it("skips results whose document metadata is missing", async () => {
     seedDoc({ id: "doc-1" });
 

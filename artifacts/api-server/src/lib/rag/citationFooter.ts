@@ -100,7 +100,12 @@ export function buildCitationFooter(citations: CitationEvidence[]): string {
       parts.push(`section: ${citation.section.replace(/[—–\r\n]+/g, "-")}`);
     }
     if (citation.confidence) parts.push(`confidence: ${citation.confidence}`);
-    if (citation.pmcid) parts.push(`PMCID: ${citation.pmcid}`);
+    if (citation.pmcid) {
+      // Store canonical PMCIDs so the footer renders "PMC4055759" even when the
+      // source metadata omits the prefix.
+      const digits = citation.pmcid.replace(/^pmc/i, "").replace(/\D/g, "");
+      parts.push(`PMCID: ${digits ? `PMC${digits}` : citation.pmcid}`);
+    }
     if (citation.sourceUrl) parts.push(citation.sourceUrl);
 
     const origin = (

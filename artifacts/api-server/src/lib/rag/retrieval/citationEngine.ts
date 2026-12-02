@@ -61,7 +61,7 @@ export class CitationEngine {
       const chunkPosition = (result.metadata?.chunkPosition as number) ?? 0;
       const totalChunks = (result.metadata?.totalChunks as number) ?? 1;
       const positionContext = totalChunks > 1
-        ? ` [chunk ${Math.round(chunkPosition * totalChunks) + 1}/${totalChunks}]`
+        ? ` [chunk ${Math.round(chunkPosition * (totalChunks - 1)) + 1}/${totalChunks}]`
         : "";
 
       // Extract journal and pmcid from metadata JSONB

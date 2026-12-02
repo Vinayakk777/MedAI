@@ -44,7 +44,7 @@ describe("extractText", () => {
   </front>
   <body>
     <sec><title>Introduction</title>
-      <p>The Mediterranean diet is associated with lower cardiovascular risk.</p>
+      <p>The Mediterranean diet is associated with lower cardiovascular risk [<xref ref-type="bibr" rid="r1">1</xref>,<xref ref-type="bibr" rid="r2">2</xref>].</p>
     </sec>
     <sec><title>Methods</title>
       <p>We followed 25 000 adults for ten years.</p>
@@ -69,6 +69,13 @@ describe("extractText", () => {
     expect(text).not.toContain("10.1111/pace.14085");
     expect(text).not.toContain("Another bibliographic fragment");
     expect(text).not.toContain("33020927");
+  });
+
+  it("removes citation markers without leaving empty brackets", () => {
+    const text = extractText(xml);
+    expect(text).toContain("lower cardiovascular risk.");
+    expect(text).not.toMatch(/\[\s*,/);
+    expect(text).not.toContain("[ ]");
   });
 });
 

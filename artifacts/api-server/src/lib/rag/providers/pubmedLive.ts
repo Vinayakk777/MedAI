@@ -184,6 +184,8 @@ export function extractText(xml: string): string {
       " ",
     )
     .replace(/<[^>]+>/g, " ")
+    .replace(/\[\s*(?:,\s*)*\]/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&")

@@ -101,10 +101,15 @@ export class PgVectorStore extends BaseVectorStore {
           score: Number(r.score),
           metadata: r.metadata ? (typeof r.metadata === "string" ? JSON.parse(r.metadata) : r.metadata) : undefined,
         }));
-    } catch {
+    } catch (err) {
       // When pgvector is unavailable we cannot compute relevance. Returning
       // arbitrary rows with a synthetic score would present unrelated chunks
       // as retrieved medical evidence, so degrade to an empty result set.
+      // Log it: a swallowed dimension mismatch looks exactly like "no matches".
+      console.warn(
+        "[rag] vector search failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       return [];
     }
   }

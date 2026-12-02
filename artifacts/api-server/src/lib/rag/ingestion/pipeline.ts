@@ -25,7 +25,9 @@ function errorMessage(err: unknown): string {
     if (text && !parts.includes(text)) parts.push(text);
   };
 
-  push(err);
+  // The driver cause carries the actionable reason ("expected 768 dimensions,
+  // not 1536", "column ... does not exist"). Put it first so the fixed-length
+  // detail is not consumed by the (very long) failed SQL.
   const cause = (err as { cause?: unknown } | null)?.cause;
   push(cause);
   if (cause && typeof cause === "object") {
@@ -34,6 +36,7 @@ function errorMessage(err: unknown): string {
     if (pg.detail) parts.push(`detail=${pg.detail}`);
     if (pg.hint) parts.push(`hint=${pg.hint}`);
   }
+  push(err);
 
   return parts.join(" | ").replace(/\s+/g, " ").slice(0, 600);
 }

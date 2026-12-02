@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { requireAdmin } from "../middlewares/requireAdmin";
-import { db, knowledgeSourcesTable, medicalDocumentsTable, documentChunksTable, retrievalLogsTable, citationRecordsTable } from "@workspace/db";
+import { db, knowledgeSourcesTable, medicalDocumentsTable, documentChunksTable, retrievalLogsTable, citationRecordsTable, EMBEDDING_DIMENSIONS } from "@workspace/db";
 import { eq, desc, and, sql, count } from "drizzle-orm";
 import { createEmbedder } from "../lib/rag/embeddings/embedder";
 import { IngestionPipeline } from "../lib/rag/ingestion/pipeline";
@@ -66,26 +66,44 @@ router.get("/rag-admin/embedding-check", requireAdmin, async (_req, res) => {
 router.get("/rag-admin/schema", requireAdmin, async (_req, res) => {
   try {
     const result = await db.execute(sql`
-      SELECT table_name, column_name, data_type, udt_name
-      FROM information_schema.columns
-      WHERE table_schema = 'public'
-        AND table_name IN ('document_chunks', 'medical_documents')
-      ORDER BY table_name, ordinal_position
+      SELECT
+        c.table_name,
+        c.column_name,
+        c.data_type,
+        c.udt_name,
+        c.is_nullable,
+        c.column_default,
+        format_type(a.atttypid, a.atttypmod) AS formatted_type
+      FROM information_schema.columns c
+      JOIN pg_class cls
+        ON cls.relname = c.table_name
+       AND cls.relnamespace = 'public'::regnamespace
+      JOIN pg_attribute a
+        ON a.attrelid = cls.oid
+       AND a.attname = c.column_name
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+      WHERE c.table_schema = 'public'
+        AND c.table_name IN ('document_chunks', 'medical_documents')
+      ORDER BY c.table_name, c.ordinal_position
     `);
     const rows = ((result as { rows?: unknown[] }).rows ?? result ?? []) as Array<{
       table_name: string;
       column_name: string;
       data_type: string;
       udt_name: string;
+      is_nullable: string;
+      column_default: string | null;
+      formatted_type: string;
     }>;
     res.json({
       columns: rows,
       documentChunks: rows
         .filter((row) => row.table_name === "document_chunks")
-        .map((row) => `${row.column_name}:${row.udt_name}`),
+        .map((row) => `${row.column_name}:${row.formatted_type}`),
       medicalDocuments: rows
         .filter((row) => row.table_name === "medical_documents")
-        .map((row) => `${row.column_name}:${row.udt_name}`),
+        .map((row) => `${row.column_name}:${row.formatted_type}`),
     });
   } catch (err) {
     res.status(500).json({
@@ -93,6 +111,105 @@ router.get("/rag-admin/schema", requireAdmin, async (_req, res) => {
       detail: (err instanceof Error ? err.message : String(err)).slice(0, 300),
     });
   }
+});
+
+// ─── Chunk insert probe ───
+// Admin-only. Reproduces the exact chunk insert with a zero vector and returns
+// the structured Postgres error (code/message/detail/hint). Ingestion reports a
+// generic `chunk_persist_failed`, and Drizzle wraps the driver error so the
+// actionable reason is otherwise buried under the multi-kilobyte SQL + params.
+
+function pgError(err: unknown): Record<string, unknown> {
+  const seen = new Set<unknown>();
+  const out: Record<string, unknown> = {};
+  let current: unknown = err;
+  let depth = 0;
+  while (current && typeof current === "object" && depth < 5 && !seen.has(current)) {
+    seen.add(current);
+    const pg = current as {
+      name?: string;
+      message?: string;
+      code?: string;
+      detail?: string;
+      hint?: string;
+      column?: string;
+      table?: string;
+      constraint?: string;
+      cause?: unknown;
+    };
+    if (depth === 0 && pg.name) out.name = pg.name;
+    if (pg.code) out.code = pg.code;
+    if (pg.detail) out.detail = pg.detail;
+    if (pg.hint) out.hint = pg.hint;
+    if (pg.column) out.column = pg.column;
+    if (pg.table) out.table = pg.table;
+    if (pg.constraint) out.constraint = pg.constraint;
+    if (pg.message && !out.message) {
+      out.message = pg.message
+        .replace(/\s+/g, " ")
+        .slice(0, 400);
+    }
+    current = pg.cause;
+    depth += 1;
+  }
+  return out;
+}
+
+router.get("/rag-admin/ingest-probe", requireAdmin, async (_req, res) => {
+  const checks: Record<string, unknown> = {};
+  let documentId: string | null = null;
+  try {
+    const [doc] = await db
+      .insert(medicalDocumentsTable)
+      .values({
+        title: `ingest-probe-${Date.now()}`,
+        organization: "MedAI diagnostics",
+        rawContent: "probe",
+        category: "general",
+        documentType: "note",
+        isIndexed: false,
+      })
+      .returning();
+    documentId = doc.id;
+    checks.documentInsert = "ok";
+
+    try {
+      await db.insert(documentChunksTable).values({
+        documentId: doc.id,
+        sourceId: null,
+        index: 0,
+        content: "probe",
+        contentPreview: "probe",
+        section: null,
+        heading: null,
+        wordCount: 1,
+        embedding: new Array(EMBEDDING_DIMENSIONS).fill(0),
+        metadata: { probe: true },
+        tags: [],
+      });
+      checks.chunkInsert = "ok";
+    } catch (err) {
+      checks.chunkInsert = "failed";
+      checks.chunkError = pgError(err);
+    }
+  } catch (err) {
+    checks.documentInsert = "failed";
+    checks.documentError = pgError(err);
+  } finally {
+    if (documentId) {
+      try {
+        await db
+          .delete(documentChunksTable)
+          .where(eq(documentChunksTable.documentId, documentId));
+        await db
+          .delete(medicalDocumentsTable)
+          .where(eq(medicalDocumentsTable.id, documentId));
+      } catch {
+        // best-effort cleanup
+      }
+    }
+  }
+  res.json(checks);
 });
 
 // ─── Stats ───

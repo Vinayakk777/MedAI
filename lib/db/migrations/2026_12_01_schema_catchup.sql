@@ -146,3 +146,78 @@ CREATE INDEX IF NOT EXISTS idx_document_chunks_document_id
   ON document_chunks (document_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_fts
   ON document_chunks USING GIN (to_tsvector('english', content));
+
+-- 9. Align existing vector columns with EMBEDDING_DIMENSIONS (1536).
+--    A table created when the app used 768-dim embeddings rejects every
+--    1536-dim insert with "expected 768 dimensions, not 1536", and the vector
+--    search swallows that error as "no matches". Each ALTER is isolated so a
+--    populated legacy column cannot roll back the rest of the catch-up.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'public.document_chunks'::regclass
+      AND attname = 'embedding'
+      AND format_type(atttypid, atttypmod) <> 'vector(1536)'
+  ) THEN
+    BEGIN
+      ALTER TABLE public.document_chunks
+        ALTER COLUMN embedding TYPE vector(1536);
+    EXCEPTION WHEN others THEN
+      RAISE NOTICE 'document_chunks.embedding left unchanged: %', SQLERRM;
+    END;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regclass('public.embedding_cache') IS NOT NULL
+     AND EXISTS (
+       SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'public.embedding_cache'::regclass
+         AND attname = 'embedding'
+         AND format_type(atttypid, atttypmod) <> 'vector(1536)'
+     ) THEN
+    BEGIN
+      ALTER TABLE public.embedding_cache
+        ALTER COLUMN embedding TYPE vector(1536);
+    EXCEPTION WHEN others THEN
+      RAISE NOTICE 'embedding_cache.embedding left unchanged: %', SQLERRM;
+    END;
+  END IF;
+END $$;
+
+-- 10. Restore column defaults the Drizzle insert relies on.
+--     The chunk insert emits `DEFAULT` for id/created_at/word_count/metadata/
+--     tags. A table created by an older hand-written migration can have the
+--     columns but not their defaults, so every insert fails with a NOT NULL
+--     violation even though the column list looks complete.
+DO $$
+BEGIN
+  IF to_regclass('public.document_chunks') IS NOT NULL THEN
+    ALTER TABLE public.document_chunks ALTER COLUMN id SET DEFAULT gen_random_uuid();
+    ALTER TABLE public.document_chunks ALTER COLUMN word_count SET DEFAULT 0;
+    ALTER TABLE public.document_chunks ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
+    ALTER TABLE public.document_chunks ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
+    ALTER TABLE public.document_chunks ALTER COLUMN created_at SET DEFAULT now();
+  END IF;
+
+  IF to_regclass('public.medical_documents') IS NOT NULL THEN
+    ALTER TABLE public.medical_documents ALTER COLUMN id SET DEFAULT gen_random_uuid();
+    ALTER TABLE public.medical_documents ALTER COLUMN category SET DEFAULT 'general';
+    ALTER TABLE public.medical_documents ALTER COLUMN document_type SET DEFAULT 'text';
+    ALTER TABLE public.medical_documents ALTER COLUMN language SET DEFAULT 'en';
+    ALTER TABLE public.medical_documents ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
+    ALTER TABLE public.medical_documents ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
+    ALTER TABLE public.medical_documents ALTER COLUMN chunk_count SET DEFAULT 0;
+    ALTER TABLE public.medical_documents ALTER COLUMN is_indexed SET DEFAULT false;
+    ALTER TABLE public.medical_documents ALTER COLUMN is_archived SET DEFAULT false;
+    ALTER TABLE public.medical_documents ALTER COLUMN created_at SET DEFAULT now();
+    ALTER TABLE public.medical_documents ALTER COLUMN updated_at SET DEFAULT now();
+  END IF;
+
+  IF to_regclass('public.embedding_cache') IS NOT NULL THEN
+    ALTER TABLE public.embedding_cache ALTER COLUMN id SET DEFAULT gen_random_uuid();
+    ALTER TABLE public.embedding_cache ALTER COLUMN created_at SET DEFAULT now();
+  END IF;
+END $$;

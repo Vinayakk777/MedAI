@@ -441,14 +441,20 @@ function SourceViewerDialog({
                 {blob.error && (
                   <p className="flex items-start gap-2 px-3 py-6 text-[11px] text-muted-foreground/60">
                     <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-400" />
-                    The document could not be loaded in the viewer. Use “Open
-                    original” to try again.
+                    The document could not be loaded in the viewer. Refresh the
+                    page and try again.
                   </p>
                 )}
                 {blob.url &&
                   (isPdf(source) ? (
                     <iframe
-                      src={blob.url}
+                      // Chrome's PDF viewer honours the page fragment, so the
+                      // cited page opens directly.
+                      src={
+                        source.pages.length > 0
+                          ? `${blob.url}#page=${source.pages[0]}`
+                          : blob.url
+                      }
                       title={source.title}
                       className="h-[58vh] w-full bg-white"
                     />
@@ -474,14 +480,28 @@ function SourceViewerDialog({
             {href && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {source.kind === "attachment" ? (
-                  <a
-                    href={blob.url ?? href}
-                    download={source.title}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-medium text-foreground transition-colors hover:bg-white/10"
-                  >
-                    <Download className="h-3 w-3" />
-                    Download document
-                  </a>
+                  blob.url ? (
+                    <a
+                      href={blob.url}
+                      download={source.title}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-medium text-foreground transition-colors hover:bg-white/10"
+                    >
+                      <Download className="h-3 w-3" />
+                      Download document
+                    </a>
+                  ) : blob.error ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-medium text-muted-foreground/40">
+                      Download unavailable
+                    </span>
+                  ) : (
+                    // The route requires a bearer token, so a plain link would
+                    // 401. Only offer the download once the authenticated blob
+                    // has loaded.
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-medium text-muted-foreground/40">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Preparing download…
+                    </span>
+                  )
                 ) : (
                   <a
                     href={href}

@@ -59,6 +59,12 @@ app.use(express.urlencoded({
 app.use("/api", createRateLimiter({ windowMs: 60_000, max: 300 }));
 app.use("/api", router);
 
+// Unknown API paths must not fall through to the SPA: returning index.html with
+// a 200 here hides typos and makes deployment verification ambiguous.
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
 // ─── Global Error Handler ───
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   logger.error({ err, message: err.message }, "Unhandled error");

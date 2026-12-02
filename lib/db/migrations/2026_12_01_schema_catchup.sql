@@ -156,7 +156,7 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_attribute
-    WHERE attrelid = 'public.document_chunks'::regclass
+    WHERE attrelid = to_regclass('public.document_chunks')
       AND attname = 'embedding'
       AND format_type(atttypid, atttypmod) <> 'vector(1536)'
   ) THEN
@@ -174,7 +174,7 @@ BEGIN
   IF to_regclass('public.embedding_cache') IS NOT NULL
      AND EXISTS (
        SELECT 1 FROM pg_attribute
-       WHERE attrelid = 'public.embedding_cache'::regclass
+       WHERE attrelid = to_regclass('public.embedding_cache')
          AND attname = 'embedding'
          AND format_type(atttypid, atttypmod) <> 'vector(1536)'
      ) THEN
@@ -195,29 +195,41 @@ END $$;
 DO $$
 BEGIN
   IF to_regclass('public.document_chunks') IS NOT NULL THEN
-    ALTER TABLE public.document_chunks ALTER COLUMN id SET DEFAULT gen_random_uuid();
-    ALTER TABLE public.document_chunks ALTER COLUMN word_count SET DEFAULT 0;
-    ALTER TABLE public.document_chunks ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
-    ALTER TABLE public.document_chunks ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
-    ALTER TABLE public.document_chunks ALTER COLUMN created_at SET DEFAULT now();
+    BEGIN
+      ALTER TABLE public.document_chunks ALTER COLUMN id SET DEFAULT gen_random_uuid();
+      ALTER TABLE public.document_chunks ALTER COLUMN word_count SET DEFAULT 0;
+      ALTER TABLE public.document_chunks ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
+      ALTER TABLE public.document_chunks ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
+      ALTER TABLE public.document_chunks ALTER COLUMN created_at SET DEFAULT now();
+    EXCEPTION WHEN others THEN
+      RAISE NOTICE 'document_chunks defaults left unchanged: %', SQLERRM;
+    END;
   END IF;
 
   IF to_regclass('public.medical_documents') IS NOT NULL THEN
-    ALTER TABLE public.medical_documents ALTER COLUMN id SET DEFAULT gen_random_uuid();
-    ALTER TABLE public.medical_documents ALTER COLUMN category SET DEFAULT 'general';
-    ALTER TABLE public.medical_documents ALTER COLUMN document_type SET DEFAULT 'text';
-    ALTER TABLE public.medical_documents ALTER COLUMN language SET DEFAULT 'en';
-    ALTER TABLE public.medical_documents ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
-    ALTER TABLE public.medical_documents ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
-    ALTER TABLE public.medical_documents ALTER COLUMN chunk_count SET DEFAULT 0;
-    ALTER TABLE public.medical_documents ALTER COLUMN is_indexed SET DEFAULT false;
-    ALTER TABLE public.medical_documents ALTER COLUMN is_archived SET DEFAULT false;
-    ALTER TABLE public.medical_documents ALTER COLUMN created_at SET DEFAULT now();
-    ALTER TABLE public.medical_documents ALTER COLUMN updated_at SET DEFAULT now();
+    BEGIN
+      ALTER TABLE public.medical_documents ALTER COLUMN id SET DEFAULT gen_random_uuid();
+      ALTER TABLE public.medical_documents ALTER COLUMN category SET DEFAULT 'general';
+      ALTER TABLE public.medical_documents ALTER COLUMN document_type SET DEFAULT 'text';
+      ALTER TABLE public.medical_documents ALTER COLUMN language SET DEFAULT 'en';
+      ALTER TABLE public.medical_documents ALTER COLUMN tags SET DEFAULT '[]'::jsonb;
+      ALTER TABLE public.medical_documents ALTER COLUMN metadata SET DEFAULT '{}'::jsonb;
+      ALTER TABLE public.medical_documents ALTER COLUMN chunk_count SET DEFAULT 0;
+      ALTER TABLE public.medical_documents ALTER COLUMN is_indexed SET DEFAULT false;
+      ALTER TABLE public.medical_documents ALTER COLUMN is_archived SET DEFAULT false;
+      ALTER TABLE public.medical_documents ALTER COLUMN created_at SET DEFAULT now();
+      ALTER TABLE public.medical_documents ALTER COLUMN updated_at SET DEFAULT now();
+    EXCEPTION WHEN others THEN
+      RAISE NOTICE 'medical_documents defaults left unchanged: %', SQLERRM;
+    END;
   END IF;
 
   IF to_regclass('public.embedding_cache') IS NOT NULL THEN
-    ALTER TABLE public.embedding_cache ALTER COLUMN id SET DEFAULT gen_random_uuid();
-    ALTER TABLE public.embedding_cache ALTER COLUMN created_at SET DEFAULT now();
+    BEGIN
+      ALTER TABLE public.embedding_cache ALTER COLUMN id SET DEFAULT gen_random_uuid();
+      ALTER TABLE public.embedding_cache ALTER COLUMN created_at SET DEFAULT now();
+    EXCEPTION WHEN others THEN
+      RAISE NOTICE 'embedding_cache defaults left unchanged: %', SQLERRM;
+    END;
   END IF;
 END $$;

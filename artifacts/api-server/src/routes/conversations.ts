@@ -1501,9 +1501,17 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
             llmModel: hasImages ? config.visionModel : config.chatModel,
             responseLatencyMs: 0,
             safetyInterventions: 0,
-            validationOutcome: citationIssues.length
-              ? `${deliveryGateReason} [${citationIssues.join("; ")}]`
-              : deliveryGateReason,
+            validationOutcome: (() => {
+              const findings = citationIssues.slice();
+              for (const result of safetyEvaluation?.results ?? []) {
+                if (result.status === "passed") continue;
+                findings.push(
+                  `${result.validatorName}:${result.status}:${result.suggestedAction}:${(result.message ?? "").slice(0, 140)}`,
+                );
+              }
+              const detail = findings.join(" | ").slice(0, 700);
+              return detail ? `${deliveryGateReason} [${detail}]` : deliveryGateReason;
+            })(),
             retrievalConfig: {
               chunksRetrieved: ragCitations.length,
               fusion: "weighted",

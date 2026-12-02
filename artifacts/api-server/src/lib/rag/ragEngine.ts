@@ -105,6 +105,12 @@ export class RagEngine {
         return result;
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        // Without this, a provider or SQL failure looks identical to "no
+        // evidence" once the retries are exhausted.
+        console.error(
+          `[rag] query attempt ${attempt + 1} failed:`,
+          lastError.message,
+        );
         if (attempt < this.maxRetries) {
           wasFallback = true;
           // Wait before retry (exponential backoff)

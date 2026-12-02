@@ -4,6 +4,8 @@ import { db, knowledgeSourcesTable, medicalDocumentsTable, documentChunksTable, 
 import { eq, desc, and, sql, count } from "drizzle-orm";
 import { createEmbedder } from "../lib/rag/embeddings/embedder";
 import { IngestionPipeline } from "../lib/rag/ingestion/pipeline";
+import { HybridSearchEngine } from "../lib/rag/retrieval/hybridSearch";
+import { PgVectorStore } from "../lib/rag/vector-store/pgVectorStore";
 import { getRagEngine, resetRagEngine } from "../lib/rag/ragEngine";
 import { getAllProviders } from "../lib/rag/providers/knowledgeSourceProvider";
 import { ragCache } from "../lib/rag/cache";
@@ -210,6 +212,31 @@ router.get("/rag-admin/ingest-probe", requireAdmin, async (_req, res) => {
     }
   }
   res.json(checks);
+});
+
+// ─── Retrieval branch probe ───
+// Admin-only. Runs the semantic (pgvector) and keyword (full-text) branches
+// separately so a provider/schema failure is not reported as "no evidence".
+
+router.get("/rag-admin/retrieval-probe", requireAdmin, async (req, res) => {
+  const query = String(req.query.q ?? "").trim();
+  if (!query) {
+    res.status(400).json({ error: "Query parameter 'q' is required" });
+    return;
+  }
+  try {
+    const engine = new HybridSearchEngine(
+      new PgVectorStore(),
+      createEmbedder(),
+    );
+    const result = await engine.diagnose({ query, topK: 5 });
+    res.json({ query, ...result });
+  } catch (err) {
+    res.status(500).json({
+      error: "Retrieval probe failed",
+      detail: (err instanceof Error ? err.message : String(err)).slice(0, 400),
+    });
+  }
 });
 
 // ─── Stats ───

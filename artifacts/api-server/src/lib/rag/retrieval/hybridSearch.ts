@@ -145,6 +145,44 @@ export class HybridSearchEngine {
   }
 
   /**
+   * Branch-level diagnostic. Runs each retrieval branch independently and
+   * reports the error text (if any) alongside the fused result count, so a
+   * semantic outage is distinguishable from "no relevant chunks".
+   */
+  async diagnose(params: HybridSearchParams): Promise<{
+    semantic: { status: string; count: number; error?: string };
+    keyword: { status: string; count: number; error?: string };
+    fused: number;
+  }> {
+    const topK = Math.max(1, params.topK ?? 10);
+    const [semanticOutcome, keywordOutcome] = await Promise.allSettled([
+      this.semanticSearch(params.query, topK, params.filters),
+      this.keywordSearch(params.query, topK, params.filters),
+    ]);
+    const fused = await this.search(params).catch(() => []);
+
+    return {
+      semantic:
+        semanticOutcome.status === "fulfilled"
+          ? { status: "ok", count: semanticOutcome.value.length }
+          : {
+              status: "error",
+              count: 0,
+              error: String(semanticOutcome.reason).slice(0, 400),
+            },
+      keyword:
+        keywordOutcome.status === "fulfilled"
+          ? { status: "ok", count: keywordOutcome.value.length }
+          : {
+              status: "error",
+              count: 0,
+              error: String(keywordOutcome.reason).slice(0, 400),
+            },
+      fused: fused.length,
+    };
+  }
+
+  /**
    * Weighted score fusion retained for the pre-RRF baseline. Duplicate chunk
    * IDs are merged once and ordered deterministically.
    */

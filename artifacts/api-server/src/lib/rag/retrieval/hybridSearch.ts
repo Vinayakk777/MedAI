@@ -124,6 +124,15 @@ export class HybridSearchEngine {
       }).slice(0, topK);
     }
 
+    // Keyword-only degradation for weighted fusion. Multiplying a keyword
+    // score by `keywordWeight` (0.3) and then applying the combined-score floor
+    // would discard every result, so a semantic outage (expired embedding key,
+    // provider quota) silently became "no evidence". Keep the calibrated
+    // keyword scores instead; they are already normalised to 0..1.
+    if (semanticHybrid.length === 0) {
+      return keywordHybrid.sort(compareKeyword).slice(0, topK);
+    }
+
     return this.fuseWeighted(semanticHybrid, keywordHybrid, {
       semanticWeight:
         params.semanticWeight ?? DEFAULT_RETRIEVAL_CONFIG.semanticWeight,

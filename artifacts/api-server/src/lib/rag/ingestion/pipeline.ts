@@ -228,7 +228,8 @@ export class IngestionPipeline {
         title: params.title,
         chunkCount: 0,
         success: false,
-        error: `chunk_persist_failed: ${errorMessage(err)}`,
+        error: "chunk_persist_failed",
+        errorDetail: errorMessage(err),
       };
     }
 

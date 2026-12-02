@@ -418,6 +418,25 @@ describe("HybridSearchEngine weighted baseline mode", () => {
     expect(results[0].rrfScore).toBeUndefined();
   });
 
+  it("keeps keyword results when the semantic branch is unavailable", async () => {
+    const vectorStore = createVectorStore([]);
+    vectorStore.search.mockRejectedValue(new Error("embedding provider offline"));
+    setKeywordRows([keywordRow("a", 10), keywordRow("b", 5)]);
+
+    const results = await new HybridSearchEngine(
+      vectorStore,
+      createEmbedder(),
+    ).search({ query: "blood pressure guidance", topK: 10 });
+
+    // Weighted mode must not multiply these by keywordWeight and then drop
+    // them under the combined-score floor; that would turn a semantic outage
+    // into a misleading "no evidence" answer.
+    expect(results.map((result) => result.chunkId)).toEqual(["a", "b"]);
+    expect(results[0].combinedScore).toBeCloseTo(1);
+    expect(results[1].combinedScore).toBeCloseTo(0.5);
+    expect(results[0].rrfScore).toBeUndefined();
+  });
+
   it("orders equal weighted scores deterministically by chunk ID", async () => {
     const vectorStore = createVectorStore([
       vectorResult("b", 0.5),

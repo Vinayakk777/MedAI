@@ -418,6 +418,22 @@ describe("HybridSearchEngine filters", () => {
   });
 });
 
+describe("source governance", () => {
+  it("excludes documents marked pending from keyword retrieval", async () => {
+    const vectorStore = createVectorStore([]);
+    const execute = setKeywordRows([]);
+
+    await search(
+      new HybridSearchEngine(vectorStore, createEmbedder()),
+      { query: "blood pressure guidance", topK: 5 },
+    );
+
+    const sqlText = execute.mock.calls[0][0].strings.join("");
+    expect(sqlText).toContain("NOT EXISTS");
+    expect(sqlText).toContain("md.source_status = 'pending'");
+  });
+});
+
 describe("HybridSearchEngine weighted baseline mode", () => {
   it("uses weighted fusion when no fusion mode is specified", async () => {
     const vectorStore = createVectorStore([vectorResult("a", 0.8)]);

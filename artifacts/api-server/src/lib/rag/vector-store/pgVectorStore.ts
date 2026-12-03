@@ -52,8 +52,13 @@ export class PgVectorStore extends BaseVectorStore {
 
     // Build filter conditions. Governance: documents marked `pending` are not
     // retrieval evidence even if they still have chunks from an earlier index.
+    // A subquery (rather than a JOIN) keeps unqualified filter columns bound to
+    // `document_chunks`, so dynamic filters cannot become ambiguous.
     const conditions: ReturnType<typeof sql>[] = [
-      sql`md.source_status <> 'pending'`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM medical_documents md
+        WHERE md.id = dc.document_id AND md.source_status = 'pending'
+      )`,
     ];
 
     if (query.filters && query.filters.length > 0) {
@@ -96,7 +101,6 @@ export class PgVectorStore extends BaseVectorStore {
           dc.metadata,
           1 - (dc.embedding <=> ${embeddingStr}::vector) as "score"
         FROM document_chunks dc
-        JOIN medical_documents md ON md.id = dc.document_id
         ${whereClause}
         ORDER BY dc.embedding <=> ${embeddingStr}::vector ASC
         LIMIT ${topK}

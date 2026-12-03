@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T06:15:02.763Z",
+  "generatedAt": "2026-12-03T10:13:53.704Z",
   "dataset": {
     "name": "medai-rag-golden",
     "version": "1.1.0",
@@ -87,10 +87,10 @@
       },
       "latency": {
         "count": 19,
-        "meanMs": 11.698400000000364,
-        "p50Ms": 4.568300000000818,
-        "p95Ms": 125.29839999999967,
-        "maxMs": 125.29839999999967
+        "meanMs": 2.0834157894736993,
+        "p50Ms": 0.8329000000001088,
+        "p95Ms": 26.6400000000001,
+        "maxMs": 26.6400000000001
       },
       "routes": {
         "total": 21,
@@ -193,10 +193,10 @@
       },
       "latency": {
         "count": 19,
-        "meanMs": 6.996747368420601,
-        "p50Ms": 6.036599999999453,
-        "p95Ms": 19.43079999999827,
-        "maxMs": 19.43079999999827
+        "meanMs": 1.4561789473684352,
+        "p50Ms": 1.4988000000000739,
+        "p95Ms": 3.246900000000096,
+        "maxMs": 3.246900000000096
       },
       "routes": {
         "total": 21,
@@ -328,17 +328,17 @@
     {
       "key": "latency-mean",
       "label": "Retrieval latency mean (ms, local fixture)",
-      "baseline": 11.698400000000364,
-      "hybrid": 6.996747368420601,
-      "delta": -4.701652631579763,
+      "baseline": 2.0834157894736993,
+      "hybrid": 1.4561789473684352,
+      "delta": -0.6272368421052641,
       "betterWhen": "neutral"
     },
     {
       "key": "latency-p95",
       "label": "Retrieval latency p95 (ms, local fixture)",
-      "baseline": 125.29839999999967,
-      "hybrid": 19.43079999999827,
-      "delta": -105.8676000000014,
+      "baseline": 26.6400000000001,
+      "hybrid": 3.246900000000096,
+      "delta": -23.393100000000004,
       "betterWhen": "neutral"
     },
     {

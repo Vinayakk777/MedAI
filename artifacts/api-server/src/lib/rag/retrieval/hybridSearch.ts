@@ -356,9 +356,11 @@ export class HybridSearchEngine {
           dc.metadata,
           ts_rank(to_tsvector('english', dc.content), to_tsquery('english', ${tsquery})) as rank
         FROM document_chunks dc
-        JOIN medical_documents md ON md.id = dc.document_id
         WHERE to_tsvector('english', dc.content) @@ to_tsquery('english', ${tsquery})
-          AND md.source_status <> 'pending'
+          AND NOT EXISTS (
+            SELECT 1 FROM medical_documents md
+            WHERE md.id = dc.document_id AND md.source_status = 'pending'
+          )
         ${metadataWhere}
         ORDER BY rank DESC, dc.id ASC
         LIMIT ${topK}
@@ -443,9 +445,11 @@ export class HybridSearchEngine {
           dc.end_offset,
           dc.metadata
         FROM document_chunks dc
-        JOIN medical_documents md ON md.id = dc.document_id
         WHERE (${sql.join(contentConditions, sql` OR `)})
-          AND md.source_status <> 'pending'
+          AND NOT EXISTS (
+            SELECT 1 FROM medical_documents md
+            WHERE md.id = dc.document_id AND md.source_status = 'pending'
+          )
         ${metadataWhere}
         ORDER BY dc.id ASC
         LIMIT ${topK}

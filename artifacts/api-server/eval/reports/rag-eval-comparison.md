@@ -1,7 +1,7 @@
 # MedAI Hybrid Retrieval Evaluation: Baseline vs RRF
 
 - Dataset: **medai-rag-golden** v1.1.0
-- Generated: 2026-12-03T06:15:02.763Z
+- Generated: 2026-12-03T10:13:53.704Z
 - Cases: 21 | Documents: 19 | Chunks: 21
 - Baseline: Weighted score fusion (0.7 semantic / 0.3 keyword)
 - Hybrid: Reciprocal Rank Fusion
@@ -28,8 +28,8 @@
 | Citations with keyword rank | 1.000 | 1.000 | 0.000 | neutral | context only |
 | Citations with final hybrid rank | 1.000 | 1.000 | 0.000 | neutral | context only |
 | Citations with exact character offsets | 1.000 | 1.000 | 0.000 | higher | unchanged |
-| Retrieval latency mean (ms, local fixture) | 11.698 | 6.997 | -4.70 | neutral | context only |
-| Retrieval latency p95 (ms, local fixture) | 125.298 | 19.431 | -105.87 | neutral | context only |
+| Retrieval latency mean (ms, local fixture) | 2.083 | 1.456 | -0.63 | neutral | context only |
+| Retrieval latency p95 (ms, local fixture) | 26.640 | 3.247 | -23.39 | neutral | context only |
 | Mean retrieved candidates per answer case | 1.929 | 7.286 | +5.357 | neutral | context only |
 
 > `Retrieval citation precision` is `relevant retrieved / all retrieved`, so it is **not** a like-for-like comparison when candidate-set sizes differ. Weighted fusion applies a `minCombinedScore` floor that collapses the candidate set to 1–3 chunks on this corpus, while RRF is rank-based and has no comparable score floor, so it returns the full over-fetched candidate pool. Use `Recall@K`, `MRR`, delivered citation precision and route accuracy for ranking quality; read the retrieval-precision row together with the mean candidate count.

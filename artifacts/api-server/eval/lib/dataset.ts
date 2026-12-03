@@ -203,6 +203,17 @@ export function validateDataset(dataset: GoldenDataset): string[] {
     ) {
       errors.push(`chunk ${chunk.id} has an invalid offset range`);
     }
+    // Offsets must describe this chunk's own text, not just be present. This
+    // keeps the "offset coverage" metric from passing on arbitrary numbers.
+    if (
+      chunk.startOffset !== undefined &&
+      chunk.endOffset !== undefined &&
+      chunk.endOffset - chunk.startOffset !== chunk.content.length
+    ) {
+      errors.push(
+        `chunk ${chunk.id} offset span does not match its content length`,
+      );
+    }
   }
 
   for (const testCase of dataset.cases) {

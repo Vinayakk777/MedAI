@@ -44,6 +44,21 @@ function embedding(): number[] {
   return Array.from({ length: 1536 }, (_, i) => i / 1536);
 }
 
+/** Flatten every SQL fragment, including nested `sql` predicates. */
+function collectSqlText(node: any, output: string[] = []): string[] {
+  if (node === null || node === undefined) return output;
+  if (typeof node !== "object") return output;
+  if (Array.isArray(node.strings)) output.push(...node.strings);
+  if (Array.isArray(node.chunks)) {
+    for (const chunk of node.chunks) collectSqlText(chunk, output);
+  }
+  if (Array.isArray(node.values)) {
+    for (const value of node.values) collectSqlText(value, output);
+  }
+  if (typeof node.value === "string") output.push(node.value);
+  return output;
+}
+
 describe("PgVectorStore.search", () => {
   beforeEach(() => {
     captured.queries.length = 0;
@@ -80,5 +95,15 @@ describe("PgVectorStore.search", () => {
       documentId: "doc-1",
       score: 0.91,
     });
+  });
+
+  it("excludes documents marked pending from semantic retrieval", async () => {
+    const store = new PgVectorStore();
+    await store.search({ embedding: embedding(), topK: 3 });
+
+    const query = captured.queries.at(-1);
+    const sqlText = collectSqlText(query).join("");
+    expect(sqlText).toContain("NOT EXISTS");
+    expect(sqlText).toContain("md.source_status = 'pending'");
   });
 });

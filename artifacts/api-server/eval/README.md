@@ -178,8 +178,10 @@ and not a substitute for human review.
   1-based keyword-branch rank.
 - **Hybrid rank coverage** — fraction of retrieved citations carrying their
   1-based position in the final fused list.
-- **Offset coverage** — fraction of retrieved citations with both
-  `startOffset` and `endOffset` present.
+- **Offset coverage** - fraction of retrieved citations with both
+  `startOffset` and `endOffset` present. Dataset validation also requires each
+  golden offset span to equal its chunk's content length, so the metric cannot
+  be satisfied by arbitrary numbers.
 
 Rank coverage proves that each result keeps its per-method provenance through
 fusion, re-ranking, citation assembly, and delivery. Offset coverage proves the
@@ -211,8 +213,12 @@ fixture results, not production model performance.
 | Citations with final hybrid rank | 1.000 (33/33) | 1.000 (126/126) | 0.000 |
 | Citations with exact character offsets | 1.000 (33/33) | 1.000 (126/126) | 0.000 |
 | Mean retrieved candidates (answer cases) | 1.93 | 7.29 | +5.36 |
-| Retrieval latency mean (local fixture) | ~6.3 ms | ~4.4 ms | not comparable |
-| Retrieval latency p95 (local fixture) | ~77 ms | ~10 ms | not comparable |
+| Retrieval latency mean (local fixture) | ~2–6 ms | ~1.5–4.5 ms | not comparable |
+| Retrieval latency p95 (local fixture) | ~27–77 ms | ~3–10 ms | not comparable |
+
+Latency is measured on one machine against an in-memory fixture; it varies
+between runs and is **not** production latency. Ranking, precision, abstention,
+and coverage numbers are deterministic.
 
 Route outcomes are identical in both runs:
 

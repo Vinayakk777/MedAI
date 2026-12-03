@@ -348,7 +348,7 @@ describe("model configuration", () => {
   it("returns stable model identifiers for each task", () => {
     expect(getModelConfig()).toEqual({
       chatModel: "openai/gpt-oss-120b",
-      visionModel: "qwen/qwen3.6-27b",
+      visionModel: "qwen/qwen3.8-27b",
       jsonModel: "openai/gpt-oss-20b",
     });
   });

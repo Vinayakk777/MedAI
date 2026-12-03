@@ -105,7 +105,7 @@ function resolveModel(requested: string | undefined, fallback: string): string {
 export function getModelConfig(): ModelConfig {
   return {
     chatModel: "openai/gpt-oss-120b",
-    visionModel: "qwen/qwen3.6-27b",
+    visionModel: "qwen/qwen3.8-27b",
     jsonModel: "openai/gpt-oss-20b",
   };
 }

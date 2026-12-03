@@ -99,7 +99,7 @@ Browser (React SPA served by Express)
 |---|---|
 | Chat / voice text | `openai/gpt-oss-120b` |
 | JSON / analysis engines | `openai/gpt-oss-20b` (with `reasoning_effort: low`) |
-| Image / vision | `qwen/qwen3.6-27b` |
+| Image / vision | `qwen/qwen3.8-27b` |
 
 ---
 

@@ -5,7 +5,7 @@ import { LLMProvider, LLMProviderConfig, LLMGenerateParams } from "../types";
 
 export class GroqProvider implements LLMProvider {
   readonly name = "groq";
-  readonly models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b"];
+  readonly models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
   private client: OpenAI | null;
 
   constructor(config?: LLMProviderConfig) {

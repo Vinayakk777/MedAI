@@ -7,7 +7,7 @@ This guide deploys the **single-instance ~5–10 user** version to production **
 - **Groq** — free LLM API (existing). Models are already migrated off the decommissioned `llama-3.3-70b-versatile`:
   - Chat / voice text → `openai/gpt-oss-120b`
   - JSON/analysis engines → `openai/gpt-oss-20b`
-  - Image/vision → `qwen/qwen3.6-27b`
+  - Image/vision → `qwen/qwen3.8-27b`
 - **Kinde** — free managed auth (hosted sign-in/sign-up). Production works on a `yourbusiness.kinde.com` subdomain; no custom domain or card required.
 - **UptimeRobot** — free pinger that hits your URL every ~5 min so Render free tier never cold-sleeps (no splash/countdown page needed).
 
@@ -134,7 +134,7 @@ After the service deploys:
 3. **Static SPA routes**: `/chat`, `/dashboard`, `/about`, etc. return the SPA (HTTP 200) thanks to the `/*/*` fallback — **not** 404.
 4. **Auth**: the "Sign in" / "Create account" buttons redirect to Kinde's hosted page, then back to `/auth/callback` and into `/chat`.
 5. **Chat**: send a text message — streams via `openai/gpt-oss-120b`.
-6. **Image**: upload a photo — vision analysis streams via `qwen/qwen3.6-27b`.
+6. **Image**: upload a photo — vision analysis streams via `qwen/qwen3.8-27b`.
 7. **Dashboard/Medical History**: chat symptoms → they appear under Active Conditions → the **Solved** button moves them to Past (backed by the `resolved_conditions` table).
 
 ---
@@ -203,7 +203,7 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 | Sign-in redirect loop | Kinde **Allowed callback URLs** do not include `https://<your-app>.onrender.com/auth/callback`. Add it (and the logout URL) in the Kinde dashboard. |
 | 401 on every `/api/*` call | `KINDE_DOMAIN` missing/wrong on the backend, or an audience mismatch. If you set `KINDE_AUDIENCE`, also set the matching `VITE_KINDE_AUDIENCE` and bind that API audience in Kinde. Most apps should leave both unset. |
 | Chat returns errors | `GROQ_API_KEY` missing/expired, or free-tier rate limit (30 RPM on GPT-OSS). Retry. |
-| Image analysis fails | Vision needs `qwen/qwen3.6-27b`; confirm the model ID is current on Groq (vision models change frequently). |
+| Image analysis fails | Vision needs `qwen/qwen3.8-27b`; confirm the model ID is current on Groq (vision models change frequently). |
 | Cold-sleep on first click | Normal if UptimeRobot not set up yet. Add the 5-min monitor. |
 | `DEV_AUTH_USER_ID` bypass active | It is **never** honored when `NODE_ENV=production` (code guard). Just double-check it's not in the Render env. |
 

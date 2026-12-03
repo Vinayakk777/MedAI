@@ -323,6 +323,44 @@ describe("HybridSearchEngine RRF mode", () => {
   });
 });
 
+describe("HybridSearchEngine keyword fallback", () => {
+  it("drops question words and retries with any-term matching", async () => {
+    const vectorStore = createVectorStore([]);
+    vectorStore.search.mockRejectedValue(new Error("embedding quota exceeded"));
+
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [keywordRow("a", 10)] });
+    dbHolder.mock.db.execute = execute;
+
+    const results = await new HybridSearchEngine(
+      vectorStore,
+      createEmbedder(),
+    ).search({
+      query: "What does recent research say about the Mediterranean diet?",
+      topK: 5,
+    });
+
+    expect(results.map((result) => result.chunkId)).toEqual(["a"]);
+    expect(execute).toHaveBeenCalledTimes(2);
+
+    const values = execute.mock.calls.map((call) =>
+      collectSqlValues(call[0])
+        .filter((value) => typeof value === "string")
+        .join(" "),
+    );
+
+    // Question words must not be required in the chunk itself.
+    expect(values[0]).toContain("mediterranean:*");
+    expect(values[0]).not.toContain("what:*");
+    expect(values[0]).not.toContain("research:*");
+
+    // The second attempt relaxes the AND query to any-term matching.
+    expect(values[1]).toContain(" | ");
+  });
+});
+
 describe("HybridSearchEngine filters", () => {
   const filters = [
     { field: "category", operator: "eq" as const, value: "guideline" },

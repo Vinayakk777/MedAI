@@ -12,6 +12,30 @@ import {
   type RetrievalFusion,
 } from "./retrievalConfig";
 
+/**
+ * Question and connective words that should not be required to appear in a
+ * retrieved chunk. Medical topic words are deliberately not included.
+ */
+const KEYWORD_STOPWORDS = new Set([
+  "the", "and", "but", "for", "with", "without", "from", "into", "onto",
+  "over", "under", "between", "during", "after", "before", "while",
+  "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+  "does", "did", "doing", "done", "is", "are", "was", "were", "be", "been",
+  "being", "am", "has", "have", "had", "having", "can", "could", "should",
+  "would", "will", "shall", "may", "might", "must", "about", "than",
+  "then", "there", "their", "they", "them", "this", "that", "these",
+  "those", "your", "you", "our", "ours", "we", "its", "it", "his", "her",
+  "him", "she", "he", "all", "any", "both", "each", "few", "more", "most",
+  "other", "some", "such", "only", "own", "same", "too", "very", "just",
+  "also", "not", "nor", "so", "if", "as", "at", "by", "in", "of", "on",
+  "to", "up", "out", "off", "again", "further", "once", "here", "say",
+  "says", "said", "tell", "explain", "describe", "give", "get", "got",
+  "make", "made", "know", "need", "want", "like", "please", "recent",
+  "recently", "research", "studies", "study", "evidence", "information",
+  "summary", "summarize", "summarise", "overview", "generally", "linked",
+  "linking", "link", "find", "show", "shows", "shown",
+]);
+
 interface BranchResult {
   chunkId: string;
   documentId: string;
@@ -263,17 +287,14 @@ export class HybridSearchEngine {
     topK: number,
     filters?: VectorSearchQuery["filters"],
   ): Promise<BranchResult[]> {
-    const terms = query
-      .replace(/[^a-zA-Z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length > 2)
-      .map((t) => t.toLowerCase());
+    const terms = this.queryTerms(query);
 
     if (terms.length === 0) return [];
 
-    try {
-      const tsquery = terms.map((t) => `${t}:*`).join(" & ");
-      const metadataWhere = this.buildMetadataWhere(filters);
+    const metadataWhere = this.buildMetadataWhere(filters);
+
+    const run = async (operator: "&" | "|"): Promise<BranchResult[]> => {
+      const tsquery = terms.map((t) => `${t}:*`).join(` ${operator} `);
 
       const results = await db.execute(sql`
         SELECT
@@ -311,10 +332,36 @@ export class HybridSearchEngine {
             : undefined,
         }))
         .sort((a, b) => b.score - a.score || a.chunkId.localeCompare(b.chunkId));
+    };
+
+    try {
+      // All terms must occur for a strong match. Natural-language questions
+      // rarely satisfy that (every question word would have to appear in one
+      // chunk), so when the strict query finds nothing, retry with any-term
+      // matching. This keeps keyword retrieval useful during an embedding
+      // outage instead of reporting "no evidence" for every long question.
+      const strict = await run("&");
+      if (strict.length > 0 || terms.length <= 1) return strict;
+      return await run("|");
     } catch {
       // Fallback: simple ILIKE search, still filtered and deterministic.
       return this.simpleKeywordSearch(query, topK, filters);
     }
+  }
+
+  /**
+   * Extract searchable terms from a natural-language question.
+   *
+   * Question and connective words are dropped; without this, a strict
+   * full-text query requires "what", "does" and "about" to appear in the
+   * same chunk as the medical topic.
+   */
+  private queryTerms(query: string): string[] {
+    return query
+      .replace(/[^a-zA-Z0-9\s]/g, " ")
+      .split(/\s+/)
+      .map((t) => t.toLowerCase())
+      .filter((t) => t.length > 2 && !KEYWORD_STOPWORDS.has(t));
   }
 
   private async simpleKeywordSearch(

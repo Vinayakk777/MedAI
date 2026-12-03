@@ -120,6 +120,13 @@ export function extractCitationReferences(
 }
 
 function isUsableCitation(citation: CitationEvidence): boolean {
+  // Image attachments have no extractable text, but their identity is verified
+  // by the ownership check on upload, not by a quoted passage. Requiring text
+  // here would reject every image answer as an unverifiable citation.
+  const hasEvidenceText =
+    typeof citation?.evidenceText === "string" &&
+    (citation.evidenceText.trim().length > 0 || citation.sourceType === "attachment");
+
   return Boolean(
     citation &&
       typeof citation.chunkId === "string" &&
@@ -128,8 +135,7 @@ function isUsableCitation(citation: CitationEvidence): boolean {
       citation.documentId.length > 0 &&
       typeof citation.organization === "string" &&
       citation.organization.length > 0 &&
-      typeof citation.evidenceText === "string" &&
-      citation.evidenceText.trim().length > 0,
+      hasEvidenceText,
   );
 }
 

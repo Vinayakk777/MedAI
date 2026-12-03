@@ -102,6 +102,21 @@ describe("citation validation", () => {
     expect(result.issues).toContain("citation_missing_required_metadata");
   });
 
+  it("accepts an image attachment citation with no extractable text", () => {
+    const result = validateCitations("The image shows a rash.", [
+      {
+        ...citation,
+        evidenceText: "",
+        sourceType: "attachment",
+        guidelineName: "rash.png",
+        sourceName: "rash.png",
+      },
+    ]);
+
+    expect(result.valid).toBe(true);
+    expect(result.citations).toHaveLength(1);
+  });
+
   it("accepts a response that contains no citation identifiers", () => {
     const result = validateCitations("A general educational answer.", [citation]);
 

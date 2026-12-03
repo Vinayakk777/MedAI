@@ -218,6 +218,27 @@ describe("resolveAnswerContract", () => {
     expect(result.citations).toHaveLength(2);
   });
 
+  it("prefers the user's attachment when an uncited answer also retrieved literature", () => {
+    const attachment = citation({
+      chunkId: "attachment:image",
+      documentId: "att-1",
+      organization: "Uploaded image",
+      guidelineName: "rash.png",
+      sourceName: "rash.png",
+      evidenceText: "",
+      sourceType: "attachment",
+    });
+    const result = resolveAnswerContract(
+      { status: "answered", answer: "The image shows a rash.", citationRefs: [] },
+      references,
+      [attachment, ...citations],
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.reason).toBe("answered_unlinked");
+    expect(result.citations.map((c) => c.chunkId)).toEqual(["attachment:image"]);
+  });
+
   it("keeps no citations when nothing was retrieved", () => {
     const result = resolveAnswerContract(
       { status: "answered", answer: "Answer.", citationRefs: [] },

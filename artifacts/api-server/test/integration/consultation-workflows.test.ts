@@ -547,6 +547,11 @@ describe("consultation workflows", () => {
     const userMessage = fake().getRows("messages").find((m: any) => m.role === "user");
     expect(attachment).toMatchObject({ messageId: userMessage.id, conversationId: "conv-1" });
 
+    // The image is the source the answer was grounded in, so it must appear in
+    // the footer and link back to the uploaded file even without quoted text.
+    const done = sseEvents(res.text).find((e) => e.done);
+    expect(done.aiMessage.content).toContain("[Your document] rash.png");
+
     await flush();
   });
 

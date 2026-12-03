@@ -771,6 +771,26 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       ? buildHighRiskPrefix()
       : "";
     const evidenceRefs = buildEvidenceRefBlock(ragCitations);
+
+    // Images carry no extracted text, so they cannot be quoted or used as model
+    // evidence refs. They are still the source the answer was grounded in, so
+    // add them to the citation set after the refs are built: the footer then
+    // links back to the uploaded image instead of citing unrelated literature.
+    const imageCitations: CitationEvidence[] = imageAttachments.map((attachment) => ({
+      chunkId: `${attachment.id}:image`,
+      documentId: attachment.id,
+      organization: "Uploaded image",
+      guidelineName: attachment.name,
+      sourceName: attachment.name,
+      evidenceText: "",
+      confidence: "high",
+      relevanceScore: 1,
+      sourceType: "attachment",
+    }));
+    if (imageCitations.length > 0) {
+      ragCitations = [...ragCitations, ...imageCitations];
+    }
+
     const systemContent =
       highRiskPrefix +
       buildSystemPrompt(state) +

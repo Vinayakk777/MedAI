@@ -233,12 +233,18 @@ export function resolveAnswerContract(
   }
 
   if (selected.length === 0 && retrieved.length > 0) {
+    // The model did not name its sources. Prefer the user's own attachment(s)
+    // when present: citing unrelated literature for an image/document answer is
+    // worse than citing only the file the answer was actually grounded in.
+    const attachmentCitations = retrieved.filter(
+      (citation) => citation.sourceType === "attachment",
+    );
     return {
       ok: true,
       reason: "answered_unlinked",
       status: contract.status,
       text: contract.answer,
-      citations: retrieved,
+      citations: attachmentCitations.length > 0 ? attachmentCitations : retrieved,
     };
   }
 

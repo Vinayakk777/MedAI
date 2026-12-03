@@ -286,7 +286,9 @@ function IngestForm() {
   const [tags, setTags] = useState("");
   const [version, setVersion] = useState("");
   const [publicationDate, setPublicationDate] = useState("");
-  const [sourceStatus, setSourceStatus] = useState<"cleared" | "synthetic" | "pending">("cleared");
+  // Fail closed: a new source starts as pending and must be explicitly cleared
+  // by the admin before it can become retrieval evidence.
+  const [sourceStatus, setSourceStatus] = useState<"cleared" | "synthetic" | "pending">("pending");
 
   const ingestMutation = useMutation({
     mutationFn: async (body: any) => {
@@ -364,7 +366,7 @@ function IngestForm() {
             <option value="pending">Pending — do not index</option>
           </select>
           <p className="mt-1 text-[9px] text-muted-foreground/40">
-            Only cleared or synthetic sources are indexed. Pending sources are rejected.
+            New sources start as pending and are rejected. Choose <strong>Cleared</strong> only after reviewing the source, or <strong>Synthetic</strong> for test fixtures.
           </p>
         </div>
 

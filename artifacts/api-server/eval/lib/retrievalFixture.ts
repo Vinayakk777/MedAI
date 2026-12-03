@@ -117,6 +117,8 @@ export async function createFixtureVectorStore(
           contentPreview: entry.chunk.content.slice(0, 200),
           section: entry.chunk.section,
           heading: entry.chunk.heading,
+          startOffset: entry.chunk.startOffset,
+          endOffset: entry.chunk.endOffset,
           score: entry.score,
           metadata: entry.chunk.metadata,
         }));
@@ -137,6 +139,8 @@ interface KeywordRow {
   content_preview: string;
   section: string | null;
   heading: string | null;
+  start_offset: number | null;
+  end_offset: number | null;
   metadata: Record<string, unknown>;
   rank: number;
 }
@@ -191,6 +195,8 @@ export function installKeywordSearchFixture(
             content_preview: chunk.content.slice(0, 200),
             section: chunk.section ?? null,
             heading: chunk.heading ?? null,
+            start_offset: chunk.startOffset ?? null,
+            end_offset: chunk.endOffset ?? null,
             metadata: chunk.metadata ?? {},
             rank,
           }));

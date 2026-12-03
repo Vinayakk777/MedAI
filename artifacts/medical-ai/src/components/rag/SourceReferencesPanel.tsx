@@ -178,6 +178,7 @@ function SourceCard({
           {(source.journal ||
             source.publicationYear ||
             pageLabel ||
+            source.charStart !== undefined ||
             source.section ||
             source.confidence ||
             source.pmcid) && (
@@ -195,6 +196,12 @@ function SourceCard({
                 <span className="inline-flex items-center gap-1">
                   <FileText className="w-2.5 h-2.5" />
                   {pageLabel}
+                </span>
+              )}
+              {source.charStart !== undefined && source.charEnd !== undefined && (
+                <span className="inline-flex items-center gap-1">
+                  <Quote className="w-2.5 h-2.5" />
+                  chars {source.charStart}–{source.charEnd}
                 </span>
               )}
               {source.section && (
@@ -376,6 +383,11 @@ function SourceViewerDialog({
               {source.journal && <span className="italic">{source.journal}</span>}
               {source.publicationYear && <span>{source.publicationYear}</span>}
               {pageLabel && <span>{pageLabel}</span>}
+              {source.charStart !== undefined && source.charEnd !== undefined && (
+                <span>
+                  chars {source.charStart}–{source.charEnd}
+                </span>
+              )}
               {source.section && <span>Section: {source.section}</span>}
               {source.confidence && <span>{source.confidence} confidence</span>}
               {source.pmcid && <span>PMCID {source.pmcid}</span>}

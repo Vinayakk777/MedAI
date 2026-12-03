@@ -38,6 +38,9 @@ export interface GoldenChunk {
   content: string;
   section?: string;
   heading?: string;
+  /** Exact 0-based character range in the source document when known. */
+  startOffset?: number;
+  endOffset?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -192,6 +195,13 @@ export function validateDataset(dataset: GoldenDataset): string[] {
     }
     if (!chunk.content || chunk.content.trim().length === 0) {
       errors.push(`chunk ${chunk.id} has empty content`);
+    }
+    if (
+      chunk.startOffset !== undefined &&
+      chunk.endOffset !== undefined &&
+      (chunk.startOffset < 0 || chunk.endOffset <= chunk.startOffset)
+    ) {
+      errors.push(`chunk ${chunk.id} has an invalid offset range`);
     }
   }
 

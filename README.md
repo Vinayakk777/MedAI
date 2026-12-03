@@ -51,6 +51,21 @@
 ### 📄 Documents & RAG (`/documents`, `/rag-admin`)
 - Upload/process medical documents, lab values, medications, trends, image analysis
 - Admin RAG ingestion/reindexing of clinical guidelines
+- Hybrid retrieval (pgvector semantic + PostgreSQL full-text, weighted 0.7/0.3)
+  with **semantic, keyword, and final hybrid ranks** retained per citation
+- **Exact 0-based character offsets** (`start_offset`–`end_offset`) for every
+  chunk that appears verbatim in its source document
+- **Evidence abstention**: when the best passage scores below
+  `minEvidenceScore` (0.30, using the stronger of the rerank and fused
+  retrieval scores) the engine returns `insufficient_evidence` and skips
+  grounded generation instead of answering from weak evidence
+- **Source-status governance** (`synthetic` / `cleared` / `pending`): admin
+  ingestion defaults to `pending`, and the pipeline refuses to index anything
+  that has not been explicitly cleared
+- Offline golden evaluation: **21 cases / 19 synthetic documents**, measured
+  Recall@1 0.929, Recall@3/5 1.000, MRR 1.000, delivered citation precision
+  1.000, route accuracy 21/21, abstention 2/2, ranks and offsets 100% — see
+  [`artifacts/api-server/eval/README.md`](artifacts/api-server/eval/README.md)
 
 ### 🧪 Observability
 - Prompt versioning, provider comparison, feedback analytics, audit logs

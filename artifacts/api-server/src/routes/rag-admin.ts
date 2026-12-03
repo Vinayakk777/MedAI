@@ -390,15 +390,52 @@ router.get("/rag-admin/documents", requireAdmin, async (req, res) => {
   }
 });
 
+// ─── Update document governance status ───
+
+router.patch("/rag-admin/documents/:id/source-status", requireAdmin, async (req, res) => {
+  const id = String(req.params.id);
+  const sourceStatus = String(req.body?.sourceStatus ?? "").trim().toLowerCase();
+  if (!["synthetic", "cleared", "pending"].includes(sourceStatus)) {
+    res.status(400).json({
+      error: "sourceStatus must be 'synthetic', 'cleared', or 'pending'",
+    });
+    return;
+  }
+
+  try {
+    const [document] = await db
+      .update(medicalDocumentsTable)
+      .set({ sourceStatus })
+      .where(eq(medicalDocumentsTable.id, id))
+      .returning();
+    if (!document) {
+      res.status(404).json({ error: "Document not found" });
+      return;
+    }
+    ragCache.invalidate();
+    res.json(document);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update source status" });
+  }
+});
+
 // ─── Ingest a document ───
 
 router.post("/rag-admin/ingest", requireAdmin, async (req, res) => {
-  const { title, organization, sourceId, content, category, documentType, publicationDate, version, tags, chunkerName, maxChunkSize, chunkOverlap, author, url, metadata } = req.body;
+  const { title, organization, sourceId, content, category, documentType, publicationDate, version, tags, chunkerName, maxChunkSize, chunkOverlap, author, url, metadata, sourceStatus } = req.body;
 
   if (!title || !organization || !content) {
     res.status(400).json({ error: "title, organization, and content are required" });
     return;
   }
+
+  // New admin ingestion starts as `pending` unless the caller explicitly
+  // states that the source is synthetic or has been cleared. This keeps an
+  // unreviewed upload from becoming retrieval evidence by default.
+  const requestedSourceStatus =
+    typeof sourceStatus === "string" && sourceStatus.trim()
+      ? sourceStatus
+      : "pending";
 
   try {
     const embedder = createEmbedder();
@@ -418,10 +455,21 @@ router.post("/rag-admin/ingest", requireAdmin, async (req, res) => {
       metadata,
       chunkerName,
       chunkOptions: { maxChunkSize, chunkOverlap },
+      sourceStatus: requestedSourceStatus,
     });
 
     // Clear relevant cache entries
     ragCache.invalidate();
+
+    if (!result.success && result.error === "source_status_not_cleared") {
+      res.status(400).json({
+        ...result,
+        error: "source_status_not_cleared",
+        detail:
+          "Pass sourceStatus 'synthetic' (fixture) or 'cleared' (reviewed source) to ingest.",
+      });
+      return;
+    }
 
     res.json(result);
   } catch (err) {

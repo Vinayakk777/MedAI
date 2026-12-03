@@ -49,6 +49,10 @@ export interface ChunkResult {
   subsection?: string;
   heading?: string;
   wordCount: number;
+  /** 0-based character offset of the chunk in the source document. */
+  startOffset?: number;
+  /** Exclusive 0-based end character offset in the source document. */
+  endOffset?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -96,6 +100,10 @@ export interface VectorSearchResult {
   contentPreview?: string;
   section?: string;
   heading?: string;
+  /** 0-based character offset of the chunk in the source document. */
+  startOffset?: number;
+  /** Exclusive 0-based end character offset in the source document. */
+  endOffset?: number;
   score: number;
   metadata?: Record<string, unknown>;
 }
@@ -110,6 +118,10 @@ export interface HybridSearchResult {
   contentPreview?: string;
   section?: string;
   heading?: string;
+  /** 0-based character offset of the chunk in the source document. */
+  startOffset?: number;
+  /** Exclusive 0-based end character offset in the source document. */
+  endOffset?: number;
   semanticScore: number;
   keywordScore: number;
   /** Fused score used by downstream ranking. Normalized to (0, 1] for RRF. */
@@ -120,6 +132,8 @@ export interface HybridSearchResult {
   semanticRank?: number;
   /** 1-based rank in the keyword list, when present. */
   keywordRank?: number;
+  /** 1-based position in the final fused/filtered list returned to callers. */
+  hybridRank?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -138,8 +152,16 @@ export interface ReRankedResult {
   contentPreview?: string;
   section?: string;
   heading?: string;
+  /** 0-based character offset of the chunk in the source document. */
+  startOffset?: number;
+  /** Exclusive 0-based end character offset in the source document. */
+  endOffset?: number;
   originalScore: number;
   reRankScore: number;
+  /** Retrieval ranks carried through re-ranking for provenance. */
+  semanticRank?: number;
+  keywordRank?: number;
+  hybridRank?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -155,6 +177,8 @@ export interface CitationEvidence {
   evidenceText: string;
   confidence: "high" | "moderate" | "low";
   relevanceScore: number;
+  /** Fused retrieval score, kept alongside the rerank score. */
+  retrievalScore?: number;
   section?: string;
   author?: string;
   journal?: string;
@@ -168,6 +192,16 @@ export interface CitationEvidence {
   origin?: string;
   /** 1-based page number for citations that come from an uploaded document. */
   pageNumber?: number;
+  /** 0-based character offset of the cited chunk in the source document. */
+  startOffset?: number;
+  /** Exclusive 0-based end character offset of the cited chunk. */
+  endOffset?: number;
+  /** 1-based semantic-branch rank, when the chunk came from that list. */
+  semanticRank?: number;
+  /** 1-based keyword-branch rank, when the chunk came from that list. */
+  keywordRank?: number;
+  /** 1-based final hybrid rank at retrieval time. */
+  hybridRank?: number;
   /** Original file name for user-uploaded documents. */
   sourceName?: string;
   /**
@@ -227,6 +261,14 @@ export interface RagResponse {
   query: string;
   rewrittenQuery?: string;
   hasEvidence: boolean;
+  /**
+   * Explicit RAG outcome. `insufficient_evidence` means retrieval ran but the
+   * best passage did not clear the configured evidence floor, so grounded
+   * answer generation must not proceed.
+   */
+  outcome?: "answered" | "insufficient_evidence";
+  /** Best evidence relevance score seen for this query, when available. */
+  topEvidenceScore?: number;
   evidenceGroups: CitationGroup[];
   citations: CitationEvidence[];
   summary: string;
@@ -242,11 +284,15 @@ export interface RagResponse {
 
 // ─── Ingestion ───
 
+export type SourceStatus = "synthetic" | "cleared" | "pending";
+
 export interface IngestionResult {
   documentId: string;
   title: string;
   chunkCount: number;
   success: boolean;
+  /** Governance status recorded on the document row. */
+  sourceStatus?: SourceStatus;
   /** Stable machine-readable failure code. */
   error?: string;
   /** Truncated provider/database message for admin diagnostics. */

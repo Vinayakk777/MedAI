@@ -214,6 +214,7 @@ async function ingestArticle(article: PubMedArticle): Promise<boolean> {
       author: article.authors.join(", "),
       tags: [article.journal, "pubmed", "live-search"],
       url: article.sourceUrl,
+      sourceStatus: "cleared",
       metadata: {
         pmcid: article.pmcid,
         journal: article.journal,

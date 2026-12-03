@@ -44,6 +44,8 @@ interface BranchResult {
   contentPreview?: string;
   section?: string;
   heading?: string;
+  startOffset?: number;
+  endOffset?: number;
   score: number;
   metadata?: Record<string, unknown>;
 }
@@ -124,19 +126,27 @@ export class HybridSearchEngine {
       return [];
     }
 
-    const semanticHybrid = filteredSemantic.map(toSemanticHybrid);
-    const keywordHybrid = filteredKeyword.map(toKeywordHybrid);
+    // Rank each branch before fusion so every result carries where it came
+    // from, even when only one branch produced candidates.
+    const semanticHybrid = filteredSemantic.map((result, index) =>
+      toSemanticHybrid(result, index + 1),
+    );
+    const keywordHybrid = filteredKeyword.map((result, index) =>
+      toKeywordHybrid(result, index + 1),
+    );
 
     if (fusion === "rrf") {
       // Single-branch degradation: keep the surviving branch's calibrated
       // score instead of inventing an RRF score for a one-item list.
       if (keywordHybrid.length === 0) {
-        return semanticHybrid
-          .sort(compareSemantic)
-          .slice(0, topK);
+        return finalizeRanks(
+          semanticHybrid.sort(compareSemantic).slice(0, topK),
+        );
       }
       if (semanticHybrid.length === 0) {
-        return keywordHybrid.sort(compareKeyword).slice(0, topK);
+        return finalizeRanks(
+          keywordHybrid.sort(compareKeyword).slice(0, topK),
+        );
       }
 
       return fuseWithReciprocalRankFusion(semanticHybrid, keywordHybrid, {
@@ -154,7 +164,7 @@ export class HybridSearchEngine {
     // provider quota) silently became "no evidence". Keep the calibrated
     // keyword scores instead; they are already normalised to 0..1.
     if (semanticHybrid.length === 0) {
-      return keywordHybrid.sort(compareKeyword).slice(0, topK);
+      return finalizeRanks(keywordHybrid.sort(compareKeyword).slice(0, topK));
     }
 
     return this.fuseWeighted(semanticHybrid, keywordHybrid, {
@@ -177,6 +187,20 @@ export class HybridSearchEngine {
     semantic: { status: string; count: number; error?: string };
     keyword: { status: string; count: number; error?: string };
     fused: number;
+    /** Per-result scores and ranks, for admin retrieval diagnostics. */
+    results: Array<{
+      chunkId: string;
+      documentId: string;
+      semanticScore: number;
+      keywordScore: number;
+      combinedScore: number;
+      semanticRank?: number;
+      keywordRank?: number;
+      hybridRank?: number;
+      startOffset?: number;
+      endOffset?: number;
+      section?: string;
+    }>;
   }> {
     const topK = Math.max(1, params.topK ?? 10);
     const [semanticOutcome, keywordOutcome] = await Promise.allSettled([
@@ -203,6 +227,19 @@ export class HybridSearchEngine {
               error: String(keywordOutcome.reason).slice(0, 400),
             },
       fused: fused.length,
+      results: fused.map((result) => ({
+        chunkId: result.chunkId,
+        documentId: result.documentId,
+        semanticScore: result.semanticScore,
+        keywordScore: result.keywordScore,
+        combinedScore: result.combinedScore,
+        semanticRank: result.semanticRank,
+        keywordRank: result.keywordRank,
+        hybridRank: result.hybridRank,
+        startOffset: result.startOffset,
+        endOffset: result.endOffset,
+        section: result.section,
+      })),
     };
   }
 
@@ -244,7 +281,14 @@ export class HybridSearchEngine {
         existing.contentPreview ??= result.contentPreview;
         existing.section ??= result.section;
         existing.heading ??= result.heading;
+        existing.startOffset ??= result.startOffset;
+        existing.endOffset ??= result.endOffset;
         existing.metadata ??= result.metadata;
+        existing.semanticRank = minRank(
+          existing.semanticRank,
+          result.semanticRank,
+        );
+        existing.keywordRank = minRank(existing.keywordRank, result.keywordRank);
       } else {
         merged.set(result.chunkId, {
           ...result,
@@ -253,7 +297,7 @@ export class HybridSearchEngine {
       }
     }
 
-    return [...merged.values()]
+    const ranked = [...merged.values()]
       .filter((result) => result.combinedScore >= options.minCombinedScore)
       .sort(
         (a, b) =>
@@ -261,6 +305,8 @@ export class HybridSearchEngine {
           a.chunkId.localeCompare(b.chunkId),
       )
       .slice(0, options.topK);
+
+    return finalizeRanks(ranked);
   }
 
   private async semanticSearch(
@@ -305,10 +351,14 @@ export class HybridSearchEngine {
           dc.content_preview,
           dc.section,
           dc.heading,
+          dc.start_offset,
+          dc.end_offset,
           dc.metadata,
           ts_rank(to_tsvector('english', dc.content), to_tsquery('english', ${tsquery})) as rank
         FROM document_chunks dc
+        JOIN medical_documents md ON md.id = dc.document_id
         WHERE to_tsvector('english', dc.content) @@ to_tsquery('english', ${tsquery})
+          AND md.source_status <> 'pending'
         ${metadataWhere}
         ORDER BY rank DESC, dc.id ASC
         LIMIT ${topK}
@@ -324,6 +374,8 @@ export class HybridSearchEngine {
           contentPreview: r.content_preview ? String(r.content_preview) : undefined,
           section: r.section ? String(r.section) : undefined,
           heading: r.heading ? String(r.heading) : undefined,
+          startOffset: toOptionalInt(r.start_offset),
+          endOffset: toOptionalInt(r.end_offset),
           score: Math.min(Number(r.rank ?? 0) / 10, 1),
           metadata: r.metadata
             ? typeof r.metadata === "string"
@@ -387,9 +439,14 @@ export class HybridSearchEngine {
           dc.content_preview,
           dc.section,
           dc.heading,
+          dc.start_offset,
+          dc.end_offset,
           dc.metadata
         FROM document_chunks dc
-        WHERE (${sql.join(contentConditions, sql` OR `)})${metadataWhere}
+        JOIN medical_documents md ON md.id = dc.document_id
+        WHERE (${sql.join(contentConditions, sql` OR `)})
+          AND md.source_status <> 'pending'
+        ${metadataWhere}
         ORDER BY dc.id ASC
         LIMIT ${topK}
       `);
@@ -404,6 +461,8 @@ export class HybridSearchEngine {
           contentPreview: r.content_preview ? String(r.content_preview) : undefined,
           section: r.section ? String(r.section) : undefined,
           heading: r.heading ? String(r.heading) : undefined,
+          startOffset: toOptionalInt(r.start_offset),
+          endOffset: toOptionalInt(r.end_offset),
           score: 0.5,
           metadata: r.metadata
             ? typeof r.metadata === "string"
@@ -451,23 +510,31 @@ export class HybridSearchEngine {
   }
 }
 
-function toSemanticHybrid(result: BranchResult): HybridSearchResult {
+function toSemanticHybrid(
+  result: BranchResult,
+  rank: number,
+): HybridSearchResult {
   const { score, ...rest } = result;
   return {
     ...rest,
     semanticScore: score,
     keywordScore: 0,
     combinedScore: score,
+    semanticRank: rank,
   };
 }
 
-function toKeywordHybrid(result: BranchResult): HybridSearchResult {
+function toKeywordHybrid(
+  result: BranchResult,
+  rank: number,
+): HybridSearchResult {
   const { score, ...rest } = result;
   return {
     ...rest,
     semanticScore: 0,
     keywordScore: score,
     combinedScore: score,
+    keywordRank: rank,
   };
 }
 
@@ -477,4 +544,24 @@ function compareSemantic(a: HybridSearchResult, b: HybridSearchResult): number {
 
 function compareKeyword(a: HybridSearchResult, b: HybridSearchResult): number {
   return b.keywordScore - a.keywordScore || a.chunkId.localeCompare(b.chunkId);
+}
+
+/** Assign the 1-based position in the final list returned to callers. */
+function finalizeRanks(results: HybridSearchResult[]): HybridSearchResult[] {
+  return results.map((result, index) => ({
+    ...result,
+    hybridRank: index + 1,
+  }));
+}
+
+function minRank(a?: number, b?: number): number | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return Math.min(a, b);
+}
+
+function toOptionalInt(value: unknown): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }

@@ -23,12 +23,15 @@ interface RetrievalMetadata {
   contentPreview?: string;
   section?: string;
   heading?: string;
+  startOffset?: number;
+  endOffset?: number;
   semanticScore: number;
   keywordScore: number;
   combinedScore: number;
   rrfScore?: number;
   semanticRank?: number;
   keywordRank?: number;
+  hybridRank?: number;
   originalScore?: number;
   reRankScore?: number;
 }
@@ -78,12 +81,15 @@ export function hybridResultToDocument(result: HybridSearchResult): Document {
     contentPreview: result.contentPreview,
     section: result.section,
     heading: result.heading,
+    startOffset: result.startOffset,
+    endOffset: result.endOffset,
     semanticScore: result.semanticScore,
     keywordScore: result.keywordScore,
     combinedScore: result.combinedScore,
     rrfScore: result.rrfScore,
     semanticRank: result.semanticRank,
     keywordRank: result.keywordRank,
+    hybridRank: result.hybridRank,
   };
 
   return new Document({
@@ -106,12 +112,15 @@ export function documentToHybridResult(document: Document): HybridSearchResult {
     contentPreview: retrieval.contentPreview,
     section: retrieval.section,
     heading: retrieval.heading,
+    startOffset: retrieval.startOffset,
+    endOffset: retrieval.endOffset,
     semanticScore: retrieval.semanticScore,
     keywordScore: retrieval.keywordScore,
     combinedScore: retrieval.combinedScore,
     rrfScore: retrieval.rrfScore,
     semanticRank: retrieval.semanticRank,
     keywordRank: retrieval.keywordRank,
+    hybridRank: retrieval.hybridRank,
     metadata: splitDocumentMetadata(document.metadata),
   };
 }
@@ -124,9 +133,14 @@ export function reRankedResultToDocument(result: ReRankedResult): Document {
     contentPreview: result.contentPreview,
     section: result.section,
     heading: result.heading,
+    startOffset: result.startOffset,
+    endOffset: result.endOffset,
     semanticScore: 0,
     keywordScore: 0,
     combinedScore: result.originalScore,
+    semanticRank: result.semanticRank,
+    keywordRank: result.keywordRank,
+    hybridRank: result.hybridRank,
     originalScore: result.originalScore,
     reRankScore: result.reRankScore,
   };
@@ -156,6 +170,11 @@ export function documentToReRankedResult(document: Document): ReRankedResult {
     contentPreview: retrieval.contentPreview,
     section: retrieval.section,
     heading: retrieval.heading,
+    startOffset: retrieval.startOffset,
+    endOffset: retrieval.endOffset,
+    semanticRank: retrieval.semanticRank,
+    keywordRank: retrieval.keywordRank,
+    hybridRank: retrieval.hybridRank,
     originalScore: retrieval.originalScore ?? retrieval.combinedScore,
     reRankScore: retrieval.reRankScore,
     metadata: splitDocumentMetadata(document.metadata),

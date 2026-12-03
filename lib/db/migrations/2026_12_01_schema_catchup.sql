@@ -329,3 +329,23 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- 12. RAG provenance and governance: exact chunk offsets, per-branch ranks,
+--     abstention outcome, and source-status gating. Existing rows default to
+--     `synthetic` so a re-index of pre-governance documents keeps working.
+ALTER TABLE IF EXISTS medical_documents
+  ADD COLUMN IF NOT EXISTS source_status text NOT NULL DEFAULT 'synthetic';
+
+ALTER TABLE IF EXISTS document_chunks
+  ADD COLUMN IF NOT EXISTS start_offset integer,
+  ADD COLUMN IF NOT EXISTS end_offset integer;
+
+ALTER TABLE IF EXISTS retrieval_logs
+  ADD COLUMN IF NOT EXISTS retrieval_outcome text DEFAULT 'unknown';
+
+ALTER TABLE IF EXISTS citation_records
+  ADD COLUMN IF NOT EXISTS semantic_rank integer,
+  ADD COLUMN IF NOT EXISTS keyword_rank integer,
+  ADD COLUMN IF NOT EXISTS hybrid_rank integer,
+  ADD COLUMN IF NOT EXISTS start_offset integer,
+  ADD COLUMN IF NOT EXISTS end_offset integer;

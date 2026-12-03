@@ -123,6 +123,8 @@ export class RagEngine {
     const noEvidenceResult: RagResponse = {
       query: normalizedQuery,
       hasEvidence: false,
+      outcome: "insufficient_evidence",
+      topEvidenceScore: 0,
       evidenceGroups: [],
       citations: [],
       summary: "",
@@ -233,6 +235,8 @@ export class RagEngine {
       return {
         query: normalizedQuery,
         hasEvidence: false,
+        outcome: "insufficient_evidence",
+        topEvidenceScore: 0,
         evidenceGroups: [],
         citations: [],
         summary: "",
@@ -303,7 +307,44 @@ export class RagEngine {
       query,
     );
 
-    // ── Stage 6: Evidence Summary ──
+    // ── Stage 6: Evidence Abstention ──
+    // Retrieval can return chunks and still have nothing strong enough to
+    // ground an answer. A distinct outcome (rather than an empty citation list)
+    // lets callers skip grounded generation and log abstention separately.
+    const topEvidenceScore = citations.reduce(
+      (best, citation) =>
+        Math.max(
+          best,
+          citation.relevanceScore ?? 0,
+          citation.retrievalScore ?? 0,
+        ),
+      0,
+    );
+    const abandonedForWeakEvidence =
+      citations.length > 0 &&
+      topEvidenceScore < this.retrievalConfig.minEvidenceScore;
+
+    if (abandonedForWeakEvidence || citations.length === 0) {
+      const abstentionResponse: RagResponse = {
+        query: normalizedQuery,
+        rewrittenQuery: metrics.usedQueryRewrite ? searchQuery : undefined,
+        hasEvidence: false,
+        outcome: "insufficient_evidence",
+        topEvidenceScore,
+        evidenceGroups: [],
+        citations: [],
+        summary: "",
+        noEvidenceMessage: this.citationEngine.formatNoEvidenceMessage(),
+        pipelineStage: query.pipelineStage ?? "general",
+        latencyMs: 0,
+        wasFallback: false,
+        metrics,
+        liveIngest: liveIngestResult ?? undefined,
+      };
+      return abstentionResponse;
+    }
+
+    // ── Stage 7: Evidence Summary ──
     const summary = this.generateEvidenceSummary(evidenceGroups, normalizedQuery);
 
     // Log pipeline metrics for observability
@@ -321,7 +362,9 @@ export class RagEngine {
     return {
       query: normalizedQuery,
       rewrittenQuery: metrics.usedQueryRewrite ? searchQuery : undefined,
-      hasEvidence: citations.length > 0,
+      hasEvidence: true,
+      outcome: "answered",
+      topEvidenceScore,
       evidenceGroups,
       citations,
       summary,
@@ -364,6 +407,9 @@ export class RagEngine {
         pipelineStage: queryParams.pipelineStage ?? "general",
         contextUsed: response.hasEvidence,
         wasFallback: response.wasFallback,
+        retrievalOutcome:
+          response.outcome ??
+          (response.hasEvidence ? "answered" : "insufficient_evidence"),
       });
     } catch {
       // Non-critical
@@ -378,13 +424,22 @@ export class RagEngine {
   async formatEvidenceForPrompt(query: RagQuery): Promise<{
     evidenceBlock: string;
     citations: CitationEvidence[];
+    /** Explicit outcome so callers can skip grounded generation on abstention. */
+    outcome: "answered" | "insufficient_evidence";
+    topEvidenceScore: number;
+    noEvidenceMessage: string;
   }> {
     const response = await this.query(query);
+    const noEvidenceMessage =
+      response.noEvidenceMessage ?? this.citationEngine.formatNoEvidenceMessage();
 
     if (!response.hasEvidence) {
       return {
-        evidenceBlock: `[MEDICAL EVIDENCE]\n${response.noEvidenceMessage ?? "No medical evidence was retrieved for this query."}\n[/MEDICAL EVIDENCE]`,
+        evidenceBlock: `[MEDICAL EVIDENCE]\n${noEvidenceMessage}\n[/MEDICAL EVIDENCE]`,
         citations: [],
+        outcome: "insufficient_evidence",
+        topEvidenceScore: response.topEvidenceScore ?? 0,
+        noEvidenceMessage,
       };
     }
 
@@ -428,7 +483,13 @@ export class RagEngine {
 
     evidenceBlock += "[/MEDICAL EVIDENCE]\n";
 
-    return { evidenceBlock, citations: response.citations };
+    return {
+      evidenceBlock,
+      citations: response.citations,
+      outcome: "answered",
+      topEvidenceScore: response.topEvidenceScore ?? 0,
+      noEvidenceMessage,
+    };
   }
 
   async ensureSetup(): Promise<void> {

@@ -43,6 +43,14 @@ export interface RetrievalConfig {
   minKeywordScore: number;
 
   /**
+   * Evidence abstention floor. When the best citation scores below this value
+   * (using the stronger of the rerank and fused retrieval scores), the engine
+   * returns `outcome: "insufficient_evidence"` and no citations instead of
+   * letting weak passages ground an answer.
+   */
+  minEvidenceScore: number;
+
+  /**
    * The RAG engine asks hybrid search for `topK * finalTopKMultiplier`
    * candidates so the re-ranker has room to reorder.
    */
@@ -62,6 +70,7 @@ export const WEIGHTED_BASELINE_CONFIG: RetrievalConfig = {
   minCombinedScore: 0.25,
   minSemanticScore: 0,
   minKeywordScore: 0,
+  minEvidenceScore: 0.3,
   finalTopKMultiplier: 3,
 };
 
@@ -84,6 +93,7 @@ export const RRF_CONFIG: RetrievalConfig = {
   minCombinedScore: 0.25,
   minSemanticScore: 0.25,
   minKeywordScore: 0,
+  minEvidenceScore: 0.3,
   finalTopKMultiplier: 3,
 };
 
@@ -109,6 +119,7 @@ export function resolveRetrievalConfig(
   config.minCombinedScore = clamp(config.minCombinedScore, 0, 1);
   config.minSemanticScore = clamp(config.minSemanticScore, 0, 1);
   config.minKeywordScore = clamp(config.minKeywordScore, 0, 1);
+  config.minEvidenceScore = clamp(config.minEvidenceScore, 0, 1);
   config.finalTopKMultiplier = clamp(config.finalTopKMultiplier, 1, 20);
 
   return config;

@@ -48,6 +48,11 @@ export const medicalDocumentsTable = pgTable("medical_documents", {
   tags: jsonb("tags").$type<string[]>().default([]),
   metadata: jsonb("metadata").default({}),
   rawContent: text("raw_content"),
+  /**
+   * Ingestion governance status: `synthetic` fixtures and `cleared` sources
+   * may be indexed; `pending` rows are rejected by the ingestion pipeline.
+   */
+  sourceStatus: text("source_status").default("synthetic").notNull(),
   chunkCount: integer("chunk_count").default(0),
   isIndexed: boolean("is_indexed").default(false),
   isArchived: boolean("is_archived").default(false),
@@ -70,6 +75,10 @@ export const documentChunksTable = pgTable("document_chunks", {
   heading: text("heading"),
   wordCount: integer("word_count").default(0),
   pageNumber: integer("page_number"),
+  /** 0-based start offset of the chunk in the source document. */
+  startOffset: integer("start_offset"),
+  /** Exclusive 0-based end offset of the chunk in the source document. */
+  endOffset: integer("end_offset"),
   embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
   metadata: jsonb("metadata").default({}),
   tags: jsonb("tags").$type<string[]>().default([]),
@@ -90,6 +99,8 @@ export const retrievalLogsTable = pgTable("retrieval_logs", {
   pipelineStage: text("pipeline_stage"), // diagnosis | self_care | medication | lab | prevention | follow_up
   contextUsed: boolean("context_used").default(false),
   wasFallback: boolean("was_fallback").default(false),
+  /** Answered vs abstained for insufficient evidence. */
+  retrievalOutcome: text("retrieval_outcome").default("unknown"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -110,6 +121,11 @@ export const citationRecordsTable = pgTable("citation_records", {
   confidence: text("confidence").default("moderate"), // high | moderate | low
   relevanceScore: real("relevance_score"),
   pipelineStage: text("pipeline_stage"),
+  semanticRank: integer("semantic_rank"),
+  keywordRank: integer("keyword_rank"),
+  hybridRank: integer("hybrid_rank"),
+  startOffset: integer("start_offset"),
+  endOffset: integer("end_offset"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

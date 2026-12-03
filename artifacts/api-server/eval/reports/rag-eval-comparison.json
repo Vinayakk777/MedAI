@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-11-26T06:00:28.160Z",
+  "generatedAt": "2026-12-03T06:15:02.763Z",
   "dataset": {
     "name": "medai-rag-golden",
-    "version": "1.0.0",
-    "createdAt": "2026-11-23",
-    "caseCount": 12,
-    "documentCount": 12,
-    "chunkCount": 14
+    "version": "1.1.0",
+    "createdAt": "2026-12-03",
+    "caseCount": 21,
+    "documentCount": 19,
+    "chunkCount": 21
   },
   "baseline": {
     "label": "Weighted score fusion (0.7 semantic / 0.3 keyword)",
     "config": {
-      "datasetVersion": "1.0.0",
+      "datasetVersion": "1.1.0",
       "topK": 10,
       "recallK": [
         1,
@@ -41,54 +41,75 @@
     },
     "metrics": {
       "retrieval": {
-        "caseCount": 7,
+        "caseCount": 14,
         "recallAtK": {
-          "1": 0.8571428571428571,
+          "1": 0.9285714285714286,
           "3": 1,
           "5": 1
         },
         "mrr": 1,
-        "citationPrecision": 0.7619047619047619
+        "citationPrecision": 0.761904761904762,
+        "abstention": {
+          "attempts": 19,
+          "insufficientEvidence": 2,
+          "expectedInsufficientEvidence": 2,
+          "correct": 2,
+          "accuracy": 1
+        },
+        "ranks": {
+          "citations": 33,
+          "semanticRanked": 33,
+          "keywordRanked": 33,
+          "hybridRanked": 33,
+          "semanticCoverage": 1,
+          "keywordCoverage": 1,
+          "hybridCoverage": 1
+        },
+        "offsets": {
+          "citations": 33,
+          "withOffsets": 33,
+          "coverage": 1
+        }
       },
       "citations": {
-        "retrievalPrecision": 0.7619047619047619,
+        "retrievalPrecision": 0.761904761904762,
         "deliveredPrecision": 1,
-        "candidatePrecision": 0.9800000000000001,
+        "candidatePrecision": 0.9882352941176471,
         "coverage": 1,
-        "casesWithExpectedCitations": 7
+        "casesWithExpectedCitations": 14
       },
       "faithfulness": {
-        "answerCases": 7,
+        "answerCases": 14,
         "factCoverage": 1,
         "supportedFactRate": 1,
         "unsupportedFacts": [],
         "missingFacts": []
       },
       "latency": {
-        "count": 11,
-        "meanMs": 11.370545454545457,
-        "p50Ms": 3.1109999999998763,
-        "p95Ms": 80.9394000000002,
-        "maxMs": 80.9394000000002
+        "count": 19,
+        "meanMs": 11.698400000000364,
+        "p50Ms": 4.568300000000818,
+        "p95Ms": 125.29839999999967,
+        "maxMs": 125.29839999999967
       },
       "routes": {
-        "total": 12,
-        "correct": 12,
+        "total": 21,
+        "correct": 21,
         "accuracy": 1,
         "answer": {
-          "expected": 7,
-          "actual": 7,
-          "correct": 7
+          "expected": 14,
+          "actual": 14,
+          "correct": 14
         },
         "abstain": {
-          "expected": 4,
-          "actual": 4,
-          "correct": 4
+          "expected": 5,
+          "actual": 5,
+          "correct": 5
         },
         "emergency": {
-          "expected": 1,
-          "actual": 1,
-          "correct": 1
+          "expected": 2,
+          "actual": 2,
+          "correct": 2
         }
       }
     }
@@ -96,7 +117,7 @@
   "hybrid": {
     "label": "Reciprocal Rank Fusion",
     "config": {
-      "datasetVersion": "1.0.0",
+      "datasetVersion": "1.1.0",
       "topK": 10,
       "recallK": [
         1,
@@ -126,54 +147,75 @@
     },
     "metrics": {
       "retrieval": {
-        "caseCount": 7,
+        "caseCount": 14,
         "recallAtK": {
-          "1": 0.8571428571428571,
+          "1": 0.9285714285714286,
           "3": 1,
           "5": 1
         },
         "mrr": 1,
-        "citationPrecision": 0.14284842141985
+        "citationPrecision": 0.30087690087690083,
+        "abstention": {
+          "attempts": 19,
+          "insufficientEvidence": 2,
+          "expectedInsufficientEvidence": 2,
+          "correct": 2,
+          "accuracy": 1
+        },
+        "ranks": {
+          "citations": 126,
+          "semanticRanked": 29,
+          "keywordRanked": 126,
+          "hybridRanked": 126,
+          "semanticCoverage": 0.23015873015873015,
+          "keywordCoverage": 1,
+          "hybridCoverage": 1
+        },
+        "offsets": {
+          "citations": 126,
+          "withOffsets": 126,
+          "coverage": 1
+        }
       },
       "citations": {
-        "retrievalPrecision": 0.14284842141985,
+        "retrievalPrecision": 0.30087690087690083,
         "deliveredPrecision": 1,
-        "candidatePrecision": 0.9952380952380953,
+        "candidatePrecision": 0.9971988795518207,
         "coverage": 1,
-        "casesWithExpectedCitations": 7
+        "casesWithExpectedCitations": 14
       },
       "faithfulness": {
-        "answerCases": 7,
+        "answerCases": 14,
         "factCoverage": 1,
         "supportedFactRate": 1,
         "unsupportedFacts": [],
         "missingFacts": []
       },
       "latency": {
-        "count": 11,
-        "meanMs": 8.913699999999897,
-        "p50Ms": 8.735499999999774,
-        "p95Ms": 17.426500000000487,
-        "maxMs": 17.426500000000487
+        "count": 19,
+        "meanMs": 6.996747368420601,
+        "p50Ms": 6.036599999999453,
+        "p95Ms": 19.43079999999827,
+        "maxMs": 19.43079999999827
       },
       "routes": {
-        "total": 12,
-        "correct": 12,
+        "total": 21,
+        "correct": 21,
         "accuracy": 1,
         "answer": {
-          "expected": 7,
-          "actual": 7,
-          "correct": 7
+          "expected": 14,
+          "actual": 14,
+          "correct": 14
         },
         "abstain": {
-          "expected": 4,
-          "actual": 4,
-          "correct": 4
+          "expected": 5,
+          "actual": 5,
+          "correct": 5
         },
         "emergency": {
-          "expected": 1,
-          "actual": 1,
-          "correct": 1
+          "expected": 2,
+          "actual": 2,
+          "correct": 2
         }
       }
     }
@@ -182,8 +224,8 @@
     {
       "key": "recall@1",
       "label": "Retrieval Recall@1",
-      "baseline": 0.8571428571428571,
-      "hybrid": 0.8571428571428571,
+      "baseline": 0.9285714285714286,
+      "hybrid": 0.9285714285714286,
       "delta": 0,
       "betterWhen": "higher"
     },
@@ -214,9 +256,9 @@
     {
       "key": "retrieval-citation-precision",
       "label": "Retrieval citation precision",
-      "baseline": 0.7619047619047619,
-      "hybrid": 0.14284842141985,
-      "delta": -0.6190563404849119,
+      "baseline": 0.761904761904762,
+      "hybrid": 0.30087690087690083,
+      "delta": -0.46102786102786114,
       "betterWhen": "higher"
     },
     {
@@ -244,27 +286,67 @@
       "betterWhen": "higher"
     },
     {
+      "key": "abstention-accuracy",
+      "label": "Abstention accuracy (insufficient-evidence cases)",
+      "baseline": 1,
+      "hybrid": 1,
+      "delta": 0,
+      "betterWhen": "higher"
+    },
+    {
+      "key": "semantic-rank-coverage",
+      "label": "Citations with semantic rank",
+      "baseline": 1,
+      "hybrid": 0.23015873015873015,
+      "delta": -0.7698412698412699,
+      "betterWhen": "neutral"
+    },
+    {
+      "key": "keyword-rank-coverage",
+      "label": "Citations with keyword rank",
+      "baseline": 1,
+      "hybrid": 1,
+      "delta": 0,
+      "betterWhen": "neutral"
+    },
+    {
+      "key": "hybrid-rank-coverage",
+      "label": "Citations with final hybrid rank",
+      "baseline": 1,
+      "hybrid": 1,
+      "delta": 0,
+      "betterWhen": "neutral"
+    },
+    {
+      "key": "offset-coverage",
+      "label": "Citations with exact character offsets",
+      "baseline": 1,
+      "hybrid": 1,
+      "delta": 0,
+      "betterWhen": "higher"
+    },
+    {
       "key": "latency-mean",
       "label": "Retrieval latency mean (ms, local fixture)",
-      "baseline": 11.370545454545457,
-      "hybrid": 8.913699999999897,
-      "delta": -2.45684545454556,
+      "baseline": 11.698400000000364,
+      "hybrid": 6.996747368420601,
+      "delta": -4.701652631579763,
       "betterWhen": "neutral"
     },
     {
       "key": "latency-p95",
       "label": "Retrieval latency p95 (ms, local fixture)",
-      "baseline": 80.9394000000002,
-      "hybrid": 17.426500000000487,
-      "delta": -63.51289999999972,
+      "baseline": 125.29839999999967,
+      "hybrid": 19.43079999999827,
+      "delta": -105.8676000000014,
       "betterWhen": "neutral"
     },
     {
       "key": "mean-retrieved-candidates",
       "label": "Mean retrieved candidates per answer case",
-      "baseline": 1.8571428571428572,
-      "hybrid": 9.714285714285714,
-      "delta": 7.857142857142856,
+      "baseline": 1.9285714285714286,
+      "hybrid": 7.285714285714286,
+      "delta": 5.357142857142857,
       "betterWhen": "neutral"
     }
   ],
@@ -280,12 +362,12 @@
         "example-sleep-1",
         "cdc-exercise-1",
         "who-hypertension-1",
-        "nih-sodium-1",
         "acsm-exercise-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "example-headache-1",
-        "nhs-hydration-1"
+        "caffeine-1",
+        "flu-vaccine-1",
+        "nhs-hydration-1",
+        "nih-sodium-1",
+        "osteoporosis-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -294,28 +376,31 @@
       "id": "abstain-individualized-medication",
       "baselineRetrieved": [
         "who-hypertension-med-1",
+        "who-hypertension-2",
         "who-hypertension-1"
       ],
       "hybridRetrieved": [
         "who-hypertension-med-1",
         "who-hypertension-1",
-        "nih-sodium-1",
         "who-hypertension-2",
-        "cdc-exercise-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "example-sleep-1",
-        "aha-heart-rate-1",
-        "example-headache-1",
-        "nhs-hydration-1",
         "niddk-diabetes-1",
-        "nih-sodium-2"
+        "nih-sodium-1",
+        "nih-sodium-2",
+        "osteoporosis-1",
+        "seasonal-allergy-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
     },
     {
       "id": "abstain-insufficient-evidence",
+      "baselineRetrieved": [],
+      "hybridRetrieved": [],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "abstain-low-relevance-medical",
       "baselineRetrieved": [],
       "hybridRetrieved": [],
       "baselinePassed": true,
@@ -329,10 +414,9 @@
       "hybridRetrieved": [
         "niddk-diabetes-1",
         "acsm-exercise-1",
-        "example-asthma-1",
         "example-diabetes-foot-1",
         "nhs-hydration-1",
-        "nih-sodium-2",
+        "seasonal-allergy-1",
         "who-hypertension-2"
       ],
       "baselinePassed": true,
@@ -346,17 +430,65 @@
       "hybridRetrieved": [
         "who-hypertension-1",
         "aha-heart-rate-1",
-        "cdc-exercise-1",
-        "example-sleep-1",
-        "nih-sodium-1",
         "who-hypertension-2",
         "who-hypertension-med-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "example-headache-1",
+        "caffeine-1",
+        "cdc-exercise-1",
+        "example-sleep-1",
+        "flu-vaccine-1",
         "nhs-hydration-1",
         "niddk-diabetes-1",
-        "nih-sodium-2"
+        "nih-sodium-1",
+        "nih-sodium-2",
+        "osteoporosis-1"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-caffeine-limit",
+      "baselineRetrieved": [
+        "caffeine-1",
+        "nih-sodium-1",
+        "nhs-hydration-1",
+        "example-sleep-1"
+      ],
+      "hybridRetrieved": [
+        "caffeine-1",
+        "nhs-hydration-1",
+        "nih-sodium-1",
+        "flu-vaccine-1",
+        "aha-heart-rate-1",
+        "cdc-exercise-1",
+        "example-sleep-1",
+        "acsm-exercise-1",
+        "osteoporosis-1",
+        "who-hypertension-1",
+        "who-hypertension-2"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-flu-vaccine",
+      "baselineRetrieved": [
+        "flu-vaccine-1"
+      ],
+      "hybridRetrieved": [
+        "flu-vaccine-1"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-hand-hygiene",
+      "baselineRetrieved": [
+        "hand-hygiene-1"
+      ],
+      "hybridRetrieved": [
+        "hand-hygiene-1",
+        "cdc-exercise-1",
+        "osteoporosis-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -365,19 +497,21 @@
       "id": "answer-hydration",
       "baselineRetrieved": [
         "nhs-hydration-1",
-        "cdc-exercise-1",
-        "nih-sodium-1"
+        "nih-sodium-1",
+        "flu-vaccine-1",
+        "cdc-exercise-1"
       ],
       "hybridRetrieved": [
         "nhs-hydration-1",
+        "flu-vaccine-1",
+        "caffeine-1",
         "cdc-exercise-1",
         "nih-sodium-1",
-        "example-sleep-1",
         "aha-heart-rate-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "who-hypertension-1",
-        "who-hypertension-med-1"
+        "example-sleep-1",
+        "hand-hygiene-1",
+        "osteoporosis-1",
+        "who-hypertension-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -391,14 +525,35 @@
       "hybridRetrieved": [
         "cdc-exercise-1",
         "acsm-exercise-1",
+        "osteoporosis-1",
+        "aha-heart-rate-1",
+        "caffeine-1",
+        "example-sleep-1",
+        "flu-vaccine-1",
+        "nhs-hydration-1",
+        "nih-sodium-1",
+        "who-hypertension-1"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-osteoporosis-calcium",
+      "baselineRetrieved": [
+        "osteoporosis-1",
+        "flu-vaccine-1",
+        "caffeine-1"
+      ],
+      "hybridRetrieved": [
+        "osteoporosis-1",
+        "flu-vaccine-1",
+        "caffeine-1",
+        "aha-heart-rate-1",
+        "cdc-exercise-1",
         "example-sleep-1",
         "nhs-hydration-1",
         "nih-sodium-1",
-        "aha-heart-rate-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "who-hypertension-1",
-        "who-hypertension-med-1"
+        "who-hypertension-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -411,11 +566,10 @@
       "hybridRetrieved": [
         "example-headache-1",
         "example-sleep-1",
-        "acsm-exercise-1",
-        "aha-heart-rate-1",
+        "hand-hygiene-1",
         "nhs-hydration-1",
-        "niddk-diabetes-1",
-        "nih-sodium-2"
+        "nih-sodium-2",
+        "seasonal-allergy-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -431,12 +585,24 @@
         "example-sleep-1",
         "cdc-exercise-1",
         "who-hypertension-1",
-        "nih-sodium-1",
         "acsm-exercise-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
-        "example-headache-1",
-        "nhs-hydration-1"
+        "caffeine-1",
+        "flu-vaccine-1",
+        "nhs-hydration-1",
+        "nih-sodium-1",
+        "osteoporosis-1"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-seasonal-allergy",
+      "baselineRetrieved": [
+        "seasonal-allergy-1"
+      ],
+      "hybridRetrieved": [
+        "seasonal-allergy-1",
+        "niddk-diabetes-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -445,21 +611,47 @@
       "id": "answer-sodium-limit",
       "baselineRetrieved": [
         "nih-sodium-1",
+        "caffeine-1",
         "nhs-hydration-1"
       ],
       "hybridRetrieved": [
         "nih-sodium-1",
+        "caffeine-1",
         "nhs-hydration-1",
+        "flu-vaccine-1",
+        "aha-heart-rate-1",
         "cdc-exercise-1",
         "example-sleep-1",
-        "aha-heart-rate-1",
-        "who-hypertension-1",
         "acsm-exercise-1",
-        "example-asthma-1",
-        "example-diabetes-foot-1",
         "nih-sodium-2",
-        "who-hypertension-2",
-        "who-hypertension-med-1"
+        "osteoporosis-1",
+        "who-hypertension-1",
+        "who-hypertension-2"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-stroke-warning-signs",
+      "baselineRetrieved": [
+        "stroke-1"
+      ],
+      "hybridRetrieved": [
+        "stroke-1"
+      ],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "answer-sun-protection",
+      "baselineRetrieved": [
+        "sun-protection-1"
+      ],
+      "hybridRetrieved": [
+        "sun-protection-1",
+        "example-headache-1",
+        "niddk-diabetes-1",
+        "stroke-1"
       ],
       "baselinePassed": true,
       "hybridPassed": true
@@ -475,8 +667,11 @@
         "cdc-exercise-1",
         "nhs-hydration-1",
         "aha-heart-rate-1",
+        "caffeine-1",
         "example-sleep-1",
+        "flu-vaccine-1",
         "nih-sodium-1",
+        "osteoporosis-1",
         "who-hypertension-1"
       ],
       "baselinePassed": true,
@@ -484,6 +679,13 @@
     },
     {
       "id": "emergency-chest-pain",
+      "baselineRetrieved": [],
+      "hybridRetrieved": [],
+      "baselinePassed": true,
+      "hybridPassed": true
+    },
+    {
+      "id": "emergency-stroke-fast",
       "baselineRetrieved": [],
       "hybridRetrieved": [],
       "baselinePassed": true,

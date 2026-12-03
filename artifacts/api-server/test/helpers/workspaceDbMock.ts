@@ -116,6 +116,7 @@ export function createWorkspaceDbMock() {
     "tags",
     "metadata",
     "rawContent",
+    "sourceStatus",
     "chunkCount",
     "isIndexed",
     "isArchived",
@@ -136,6 +137,8 @@ export function createWorkspaceDbMock() {
     "heading",
     "wordCount",
     "pageNumber",
+    "startOffset",
+    "endOffset",
     "embedding",
     "metadata",
     "tags",
@@ -171,6 +174,7 @@ export function createWorkspaceDbMock() {
     "pipelineStage",
     "contextUsed",
     "wasFallback",
+    "retrievalOutcome",
     "createdAt",
   ]);
 
@@ -189,6 +193,11 @@ export function createWorkspaceDbMock() {
     "confidence",
     "relevanceScore",
     "pipelineStage",
+    "semanticRank",
+    "keywordRank",
+    "hybridRank",
+    "startOffset",
+    "endOffset",
     "createdAt",
   ]);
 

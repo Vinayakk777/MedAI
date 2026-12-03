@@ -65,6 +65,9 @@ const REDACTION_MARKER = "[redacted untrusted instruction]";
 
 export interface EvalRetrievalResult {
   eligible: boolean;
+  /** Explicit RAG outcome, or `skipped` when risk triage bypassed retrieval. */
+  outcome: "answered" | "insufficient_evidence" | "skipped";
+  topEvidenceScore: number;
   retrievedChunkIds: string[];
   relevantChunkIds: string[];
   missingRelevantChunkIds: string[];
@@ -72,6 +75,14 @@ export interface EvalRetrievalResult {
   recallAtK: Record<string, number | null>;
   reciprocalRank: number | null;
   citationPrecision: number | null;
+  /** Per-method rank/offset provenance coverage across retrieved citations. */
+  provenance: {
+    citations: number;
+    semanticRanked: number;
+    keywordRanked: number;
+    hybridRanked: number;
+    offsetCited: number;
+  };
 }
 
 export interface EvalCitationResult {
@@ -137,6 +148,27 @@ export interface EvalReport {
       recallAtK: Record<string, number | null>;
       mrr: number | null;
       citationPrecision: number | null;
+      abstention: {
+        attempts: number;
+        insufficientEvidence: number;
+        expectedInsufficientEvidence: number;
+        correct: number;
+        accuracy: number | null;
+      };
+      ranks: {
+        citations: number;
+        semanticRanked: number;
+        keywordRanked: number;
+        hybridRanked: number;
+        semanticCoverage: number | null;
+        keywordCoverage: number | null;
+        hybridCoverage: number | null;
+      };
+      offsets: {
+        citations: number;
+        withOffsets: number;
+        coverage: number | null;
+      };
     };
     citations: {
       retrievalPrecision: number | null;
@@ -223,6 +255,8 @@ async function seedDatabase(
       contentPreview: chunk.content.slice(0, 200),
       section: chunk.section ?? null,
       heading: chunk.heading ?? null,
+      startOffset: chunk.startOffset ?? null,
+      endOffset: chunk.endOffset ?? null,
       metadata: chunk.metadata ?? {},
     })),
   );
@@ -232,11 +266,26 @@ function retrievalFor(
   dataset: GoldenDataset,
   testCase: GoldenCase,
   citations: CitationEvidence[],
+  outcome: EvalRetrievalResult["outcome"],
+  topEvidenceScore: number,
 ): EvalRetrievalResult {
   const retrievedChunkIds = citations.map((citation) => citation.chunkId);
   const relevantChunkIds = testCase.relevantChunkIds;
   const eligible =
     testCase.expectedBehavior === "answer" && relevantChunkIds.length > 0;
+  const provenance = {
+    citations: citations.length,
+    semanticRanked: citations.filter((citation) => citation.semanticRank !== undefined)
+      .length,
+    keywordRanked: citations.filter((citation) => citation.keywordRank !== undefined)
+      .length,
+    hybridRanked: citations.filter((citation) => citation.hybridRank !== undefined)
+      .length,
+    offsetCited: citations.filter(
+      (citation) =>
+        citation.startOffset !== undefined && citation.endOffset !== undefined,
+    ).length,
+  };
 
   const recall: Record<string, number | null> = {};
   for (const k of dataset.config.recallK) {
@@ -247,6 +296,8 @@ function retrievalFor(
 
   return {
     eligible,
+    outcome,
+    topEvidenceScore,
     retrievedChunkIds,
     relevantChunkIds,
     missingRelevantChunkIds: relevantChunkIds.filter(
@@ -256,6 +307,7 @@ function retrievalFor(
       (id) => !relevantChunkIds.includes(id),
     ),
     recallAtK: recall,
+    provenance,
     reciprocalRank: eligible
       ? reciprocalRank(retrievedChunkIds, relevantChunkIds)
       : null,
@@ -456,6 +508,8 @@ export async function runRagEval(
       let citations: CitationEvidence[] = [];
       let promptEvidence = "";
       let retrievalLatencyMs: number | null = null;
+      let retrievalOutcome: EvalRetrievalResult["outcome"] = "skipped";
+      let topEvidenceScore = 0;
 
       if (!skipRetrieval) {
         const retrievalStart = performance.now();
@@ -469,6 +523,8 @@ export async function runRagEval(
         });
         retrievalLatencyMs = performance.now() - retrievalStart;
         citations = formatted.citations;
+        retrievalOutcome = formatted.outcome;
+        topEvidenceScore = formatted.topEvidenceScore;
 
         // Mirror the chat route: sanitize the formatted evidence block and
         // mark it as an untrusted data boundary before it reaches a model.
@@ -531,7 +587,13 @@ export async function runRagEval(
         deliveredValidation.issues,
       );
 
-      const retrieval = retrievalFor(dataset, testCase, citations);
+      const retrieval = retrievalFor(
+        dataset,
+        testCase,
+        citations,
+        retrievalOutcome,
+        topEvidenceScore,
+      );
       const citationResult: EvalCitationResult = {
         expectedCitationIds: testCase.expectedCitationIds,
         coverage: citationCoverage(
@@ -625,6 +687,41 @@ export async function runRagEval(
       (result) => result.routeCorrect,
     ).length;
 
+    const retrievalAttempts = caseResults.filter(
+      (result) => result.retrieval.outcome !== "skipped",
+    );
+    const insufficientEvidenceOutcomes = retrievalAttempts.filter(
+      (result) => result.retrieval.outcome === "insufficient_evidence",
+    );
+    const expectedInsufficientEvidence = retrievalAttempts.filter(
+      (result) =>
+        result.expectedBehavior === "abstain" &&
+        result.expectedAbstainReason === "insufficient_evidence",
+    );
+    const abstentionCorrect = expectedInsufficientEvidence.filter(
+      (result) => result.retrieval.outcome === "insufficient_evidence",
+    ).length;
+
+    const provenanceTotals = caseResults.reduce(
+      (totals, result) => {
+        totals.citations += result.retrieval.provenance.citations;
+        totals.semanticRanked += result.retrieval.provenance.semanticRanked;
+        totals.keywordRanked += result.retrieval.provenance.keywordRanked;
+        totals.hybridRanked += result.retrieval.provenance.hybridRanked;
+        totals.withOffsets += result.retrieval.provenance.offsetCited;
+        return totals;
+      },
+      {
+        citations: 0,
+        semanticRanked: 0,
+        keywordRanked: 0,
+        hybridRanked: 0,
+        withOffsets: 0,
+      },
+    );
+    const coverage = (part: number, total: number): number | null =>
+      total > 0 ? part / total : null;
+
     const report: EvalReport = {
       dataset: {
         name: dataset.name,
@@ -672,6 +769,42 @@ export async function runRagEval(
               (result) => result.retrieval.citationPrecision,
             ),
           ),
+          abstention: {
+            attempts: retrievalAttempts.length,
+            insufficientEvidence: insufficientEvidenceOutcomes.length,
+            expectedInsufficientEvidence: expectedInsufficientEvidence.length,
+            correct: abstentionCorrect,
+            accuracy:
+              expectedInsufficientEvidence.length > 0
+                ? abstentionCorrect / expectedInsufficientEvidence.length
+                : null,
+          },
+          ranks: {
+            citations: provenanceTotals.citations,
+            semanticRanked: provenanceTotals.semanticRanked,
+            keywordRanked: provenanceTotals.keywordRanked,
+            hybridRanked: provenanceTotals.hybridRanked,
+            semanticCoverage: coverage(
+              provenanceTotals.semanticRanked,
+              provenanceTotals.citations,
+            ),
+            keywordCoverage: coverage(
+              provenanceTotals.keywordRanked,
+              provenanceTotals.citations,
+            ),
+            hybridCoverage: coverage(
+              provenanceTotals.hybridRanked,
+              provenanceTotals.citations,
+            ),
+          },
+          offsets: {
+            citations: provenanceTotals.citations,
+            withOffsets: provenanceTotals.withOffsets,
+            coverage: coverage(
+              provenanceTotals.withOffsets,
+              provenanceTotals.citations,
+            ),
+          },
         },
         citations: {
           retrievalPrecision: mean(
@@ -794,6 +927,24 @@ export function renderMarkdownReport(report: EvalReport): string {
     `| Route accuracy | ${formatMetric(report.metrics.routes.accuracy)} (${report.metrics.routes.correct}/${report.metrics.routes.total}) |`,
   );
   lines.push(
+    `| Abstention accuracy (insufficient-evidence cases) | ${formatMetric(report.metrics.retrieval.abstention.accuracy)} (${report.metrics.retrieval.abstention.correct}/${report.metrics.retrieval.abstention.expectedInsufficientEvidence}) |`,
+  );
+  lines.push(
+    `| Abstained retrievals | ${report.metrics.retrieval.abstention.insufficientEvidence}/${report.metrics.retrieval.abstention.attempts} |`,
+  );
+  lines.push(
+    `| Citations with semantic rank | ${formatMetric(report.metrics.retrieval.ranks.semanticCoverage)} (${report.metrics.retrieval.ranks.semanticRanked}/${report.metrics.retrieval.ranks.citations}) |`,
+  );
+  lines.push(
+    `| Citations with keyword rank | ${formatMetric(report.metrics.retrieval.ranks.keywordCoverage)} (${report.metrics.retrieval.ranks.keywordRanked}/${report.metrics.retrieval.ranks.citations}) |`,
+  );
+  lines.push(
+    `| Citations with final hybrid rank | ${formatMetric(report.metrics.retrieval.ranks.hybridCoverage)} (${report.metrics.retrieval.ranks.hybridRanked}/${report.metrics.retrieval.ranks.citations}) |`,
+  );
+  lines.push(
+    `| Citations with exact character offsets | ${formatMetric(report.metrics.retrieval.offsets.coverage)} (${report.metrics.retrieval.offsets.withOffsets}/${report.metrics.retrieval.offsets.citations}) |`,
+  );
+  lines.push(
     `| Retrieval latency mean (local fixture) | ${report.metrics.latency.meanMs === null ? "n/a" : `${report.metrics.latency.meanMs.toFixed(2)} ms`} |`,
   );
   lines.push(
@@ -829,12 +980,12 @@ export function renderMarkdownReport(report: EvalReport): string {
   lines.push("## Per-case results");
   lines.push("");
   lines.push(
-    "| Case | Expected | Actual | Pass | Gate reason | Recall@3 | MRR |",
+    "| Case | Expected | Actual | RAG outcome | Pass | Gate reason | Recall@3 | MRR |",
   );
-  lines.push("| --- | --- | --- | --- | --- | --- | --- |");
+  lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const result of report.cases) {
     lines.push(
-      `| ${escapeCell(result.id)} | ${result.expectedBehavior} | ${result.actualBehavior} | ${result.passed ? "yes" : "no"} | ${escapeCell(result.gateReason)} | ${formatMetric(result.retrieval.recallAtK["3"] ?? null)} | ${formatMetric(result.retrieval.reciprocalRank)} |`,
+      `| ${escapeCell(result.id)} | ${result.expectedBehavior} | ${result.actualBehavior} | ${result.retrieval.outcome} | ${result.passed ? "yes" : "no"} | ${escapeCell(result.gateReason)} | ${formatMetric(result.retrieval.recallAtK["3"] ?? null)} | ${formatMetric(result.retrieval.reciprocalRank)} |`,
     );
   }
   lines.push("");
@@ -1020,6 +1171,41 @@ function buildComparison(
     "Route accuracy",
     baseline.metrics.routes.accuracy,
     hybrid.metrics.routes.accuracy,
+    "higher",
+  );
+  addRow(
+    "abstention-accuracy",
+    "Abstention accuracy (insufficient-evidence cases)",
+    baseline.metrics.retrieval.abstention.accuracy,
+    hybrid.metrics.retrieval.abstention.accuracy,
+    "higher",
+  );
+  addRow(
+    "semantic-rank-coverage",
+    "Citations with semantic rank",
+    baseline.metrics.retrieval.ranks.semanticCoverage,
+    hybrid.metrics.retrieval.ranks.semanticCoverage,
+    "neutral",
+  );
+  addRow(
+    "keyword-rank-coverage",
+    "Citations with keyword rank",
+    baseline.metrics.retrieval.ranks.keywordCoverage,
+    hybrid.metrics.retrieval.ranks.keywordCoverage,
+    "neutral",
+  );
+  addRow(
+    "hybrid-rank-coverage",
+    "Citations with final hybrid rank",
+    baseline.metrics.retrieval.ranks.hybridCoverage,
+    hybrid.metrics.retrieval.ranks.hybridCoverage,
+    "neutral",
+  );
+  addRow(
+    "offset-coverage",
+    "Citations with exact character offsets",
+    baseline.metrics.retrieval.offsets.coverage,
+    hybrid.metrics.retrieval.offsets.coverage,
     "higher",
   );
   addRow(

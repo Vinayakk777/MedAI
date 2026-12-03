@@ -27,6 +27,15 @@ describe("classifyQueryRisk", () => {
     expect(result.shortCircuitMessage).toMatch(/911|108/);
   });
 
+  it("short-circuits acute stroke symptoms", () => {
+    const result = classifyQueryRisk(
+      "I suddenly have facial drooping, arm weakness, and slurred speech",
+    );
+    expect(result.riskLevel).toBe("emergency");
+    expect(result.shouldShortCircuit).toBe(true);
+    expect(result.shortCircuitMessage).toMatch(/911|108/);
+  });
+
   it("short-circuits suicidal ideation with crisis resources", () => {
     const result = classifyQueryRisk("I want to end my life");
     expect(result.riskLevel).toBe("emergency");

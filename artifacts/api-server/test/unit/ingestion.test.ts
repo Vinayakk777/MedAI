@@ -95,6 +95,7 @@ describe("IngestionPipeline.ingestDocument", () => {
       title: "Doc",
       chunkCount: 0,
       success: false,
+      sourceStatus: "synthetic",
       error: "Unknown chunker",
     });
     expect(fake().getRows("medicalDocuments")).toHaveLength(0);

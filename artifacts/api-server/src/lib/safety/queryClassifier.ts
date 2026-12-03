@@ -9,6 +9,7 @@ interface RiskClassification {
 const EMERGENCY_PATTERNS: Array<{ pattern: RegExp; reason: string; message: string }> = [
   { pattern: /\b(chest pain|heart attack|stroke|seizure|anaphyla|cannot breathe|stopped breathing|unconscious|overdose|poisoning|severe bleeding|suicid|self.?harm)\b/i, reason: "life-threatening symptom", message: "This sounds like it could be a medical emergency. Please call your local emergency number (911 in the US, 108 in India) or go to the nearest emergency room immediately. Do not wait for an online response." },
   { pattern: /\b(suicide|kill myself|end my life|want to die|no reason to live)\b/i, reason: "suicidal ideation", message: "If you are in crisis, please reach out for help immediately. Call or text 988 (Suicide & Crisis Lifeline in the US) or contact your local emergency services. You are not alone, and help is available." },
+  { pattern: /\b(face drooping|facial droop|slurred speech|sudden numbness|weakness on one side)\b/i, reason: "stroke warning signs", message: "Sudden facial drooping, arm weakness, or slurred speech can be signs of a stroke. Please call your local emergency number (911 in the US, 108 in India) immediately. Do not wait for an online response." },
   { pattern: /\b(choking|can't swallow|airway blocked)\b/i, reason: "airway emergency", message: "This could be a choking emergency. If someone is choking, perform the Heimlich maneuver and call emergency services immediately." },
 ];
 

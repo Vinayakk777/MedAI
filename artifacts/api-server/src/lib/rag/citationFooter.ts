@@ -95,6 +95,13 @@ export function buildCitationFooter(citations: CitationEvidence[]): string {
       const sorted = [...pages].sort((a, b) => a - b);
       parts.push(sorted.length === 1 ? `page ${sorted[0]}` : `pages ${sorted.join(", ")}`);
     }
+    if (
+      typeof citation.startOffset === "number" &&
+      typeof citation.endOffset === "number" &&
+      citation.endOffset > citation.startOffset
+    ) {
+      parts.push(`chars ${citation.startOffset}–${citation.endOffset}`);
+    }
     if (citation.section) {
       // Keep the footer line parseable: metadata is em-dash separated.
       parts.push(`section: ${citation.section.replace(/[—–\r\n]+/g, "-")}`);

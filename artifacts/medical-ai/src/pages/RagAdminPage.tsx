@@ -22,6 +22,7 @@ type Document = {
   category: string;
   chunkCount: number;
   isIndexed: boolean;
+  sourceStatus?: "synthetic" | "cleared" | "pending";
   createdAt: string;
 };
 
@@ -57,6 +58,22 @@ export default function RagAdminPage() {
 
   const deleteDoc = useMutation({
     mutationFn: (id: string) => fetch(`/api/rag-admin/documents/${id}`, { method: "DELETE" }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["rag-admin", "documents"] }); },
+  });
+
+  const updateSourceStatus = useMutation({
+    mutationFn: async ({ id, sourceStatus }: { id: string; sourceStatus: "cleared" | "pending" }) => {
+      const res = await fetch(`/api/rag-admin/documents/${id}/source-status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceStatus }),
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload?.error ?? "Failed to update source status");
+      }
+      return res.json();
+    },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["rag-admin", "documents"] }); },
   });
 
@@ -194,9 +211,37 @@ export default function RagAdminPage() {
                         <span className="text-[10px] text-muted-foreground/50">{doc.organization}</span>
                         <span className="text-[9px] text-muted-foreground/30">·</span>
                         <span className="text-[10px] text-muted-foreground/50">{doc.chunkCount} chunks</span>
+                        {doc.sourceStatus && (
+                          <>
+                            <span className="text-[9px] text-muted-foreground/30">·</span>
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded ${
+                                doc.sourceStatus === "cleared"
+                                  ? "text-emerald-400/70 bg-emerald-500/10"
+                                  : doc.sourceStatus === "pending"
+                                    ? "text-amber-400/70 bg-amber-500/10"
+                                    : "text-cyan-400/70 bg-cyan-500/10"
+                              }`}
+                            >
+                              {doc.sourceStatus}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() =>
+                          updateSourceStatus.mutate({
+                            id: doc.id,
+                            sourceStatus:
+                              doc.sourceStatus === "cleared" ? "pending" : "cleared",
+                          })
+                        }
+                        className="px-2 py-1 text-[9px] rounded-lg text-muted-foreground/50 hover:text-foreground border border-white/10 hover:bg-white/5 transition-all"
+                      >
+                        {doc.sourceStatus === "cleared" ? "Mark pending" : "Clear"}
+                      </button>
                       <button onClick={() => deleteDoc.mutate(doc.id)}
                         className="p-1.5 rounded-lg text-muted-foreground/30 hover:text-rose-400 hover:bg-rose-500/10 transition-all">
                         <Trash2 className="w-3.5 h-3.5" />
@@ -241,13 +286,25 @@ function IngestForm() {
   const [tags, setTags] = useState("");
   const [version, setVersion] = useState("");
   const [publicationDate, setPublicationDate] = useState("");
+  const [sourceStatus, setSourceStatus] = useState<"cleared" | "synthetic" | "pending">("cleared");
 
   const ingestMutation = useMutation({
-    mutationFn: (body: any) => fetch("/api/rag-admin/ingest", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    mutationFn: async (body: any) => {
+      const res = await fetch("/api/rag-admin/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || payload?.success === false) {
+        throw new Error(
+          payload?.detail ??
+            payload?.error ??
+            "Ingestion failed. Check the content and try again.",
+        );
+      }
+      return payload;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["rag-admin"] });
       setTitle(""); setOrganization(""); setContent(""); setTags(""); setVersion(""); setPublicationDate("");
@@ -299,6 +356,19 @@ function IngestForm() {
         </div>
 
         <div>
+          <label className="text-[10px] text-muted-foreground/60 block mb-1">Source status</label>
+          <select value={sourceStatus} onChange={(e) => setSourceStatus(e.target.value as typeof sourceStatus)}
+            className="w-full px-3 py-2 text-xs rounded-lg bg-background border border-white/10 text-foreground focus:outline-none">
+            <option value="cleared">Cleared — reviewed and safe to retrieve</option>
+            <option value="synthetic">Synthetic — test fixture only</option>
+            <option value="pending">Pending — do not index</option>
+          </select>
+          <p className="mt-1 text-[9px] text-muted-foreground/40">
+            Only cleared or synthetic sources are indexed. Pending sources are rejected.
+          </p>
+        </div>
+
+        <div>
           <label className="text-[10px] text-muted-foreground/60 block mb-1">Tags (comma-separated)</label>
           <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="hypertension, cardiology, guidelines"
             className="w-full px-3 py-2 text-xs rounded-lg bg-background border border-white/10 text-foreground placeholder:text-muted-foreground/30 focus:outline-none focus:border-primary/40" />
@@ -316,6 +386,7 @@ function IngestForm() {
           tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
           version: version || undefined,
           publicationDate: publicationDate || undefined,
+          sourceStatus,
           chunkerName: "recursive_character",
           maxChunkSize: 1000, chunkOverlap: 100,
         })}
@@ -332,7 +403,9 @@ function IngestForm() {
         )}
         {ingestMutation.isError && (
           <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px]">
-            Ingestion failed. Check the content and try again.
+            {ingestMutation.error instanceof Error
+              ? ingestMutation.error.message
+              : "Ingestion failed. Check the content and try again."}
           </div>
         )}
       </div>

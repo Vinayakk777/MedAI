@@ -36,6 +36,9 @@ export interface SourceReference {
   journal?: string;
   publicationYear?: number;
   pages: number[];
+  /** Exact 0-based character range of the cited chunk, when supplied. */
+  charStart?: number;
+  charEnd?: number;
   /** Document section/chunk label, when the footer supplied one. */
   section?: string;
   /** Evidence confidence reported by the retrieval pipeline. */
@@ -155,6 +158,11 @@ function parseSourceLine(
   const pages = pageMatch ? parsePages(pageMatch[1]) : [];
   if (pageMatch) remaining = remaining.replace(pageMatch[0], " ");
 
+  const charMatch = remaining.match(/\bchars\s+(\d+)\s*[–-]\s*(\d+)/i);
+  const charStart = charMatch ? Number.parseInt(charMatch[1], 10) : undefined;
+  const charEnd = charMatch ? Number.parseInt(charMatch[2], 10) : undefined;
+  if (charMatch) remaining = remaining.replace(charMatch[0], " ");
+
   const yearMatch = remaining.match(/\((\d{4})\)/);
   const publicationYear = yearMatch ? Number.parseInt(yearMatch[1], 10) : undefined;
   if (yearMatch) remaining = remaining.replace(yearMatch[0], " ");
@@ -196,6 +204,9 @@ function parseSourceLine(
     ...(journal ? { journal } : {}),
     ...(publicationYear ? { publicationYear } : {}),
     pages,
+    ...(charStart !== undefined && charEnd !== undefined
+      ? { charStart, charEnd }
+      : {}),
     ...(section ? { section } : {}),
     ...(confidence ? { confidence } : {}),
     ...(pmcid ? { pmcid } : {}),

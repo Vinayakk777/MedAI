@@ -642,6 +642,8 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     // RAG evidence must be available when building the system prompt so the LLM
     // can synthesize retrieved medical literature into its response.
     let ragCitations: CitationEvidence[] = [];
+    let ragOutcome: "answered" | "insufficient_evidence" | undefined;
+    let ragNoEvidenceMessage = "";
     if (!isEmergency && content) {
       try {
         const ragEngine = getRagEngine();
@@ -675,12 +677,20 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
         const queryText = isSymptomQuery ? symptomQuery : content.trim();
 
         if (queryText.length > 10) {
-          const { evidenceBlock, citations } = await ragEngine.formatEvidenceForPrompt({
+          const {
+            evidenceBlock,
+            citations,
+            outcome,
+            topEvidenceScore,
+            noEvidenceMessage,
+          } = await ragEngine.formatEvidenceForPrompt({
             text: queryText,
             userId,
             pipelineStage: isSymptomQuery ? "diagnosis" : "general",
             useCache: true,
           });
+          ragOutcome = outcome;
+          ragNoEvidenceMessage = noEvidenceMessage;
 
           // Retrieved documents are untrusted input. Neutralize instruction-like
           // fragments before they can reach the model, and mark the boundary.
@@ -696,6 +706,8 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
               : "evidence_retrieved",
             redactions: sanitized.redactions,
             citationCount: citations.length,
+            retrievalOutcome: outcome,
+            topEvidenceScore,
           });
         }
       } catch (err) {
@@ -849,7 +861,29 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     // scanning uses this so quoted source passages cannot trip a content rule.
     let candidateBody: string;
 
-    if (allDocumentsUnreadable) {
+    // Evidence abstention: retrieval ran but the best passage did not clear the
+    // relevance floor. Skip grounded generation entirely rather than letting the
+    // model turn weak passages into a confident medical answer. Attachments and
+    // images are request-scoped evidence and bypass this shared-KB floor.
+    const abstainFromGeneration =
+      ragOutcome === "insufficient_evidence" &&
+      !allDocumentsUnreadable &&
+      attachmentEvidence.citations.length === 0 &&
+      imageAttachments.length === 0 &&
+      evidencePdfs.length === 0;
+
+    if (abstainFromGeneration) {
+      logSafetyOutcome(req, {
+        stage: "generation",
+        action: "abstain",
+        reason: "insufficient_evidence",
+      });
+      candidateWithFooter =
+        ragNoEvidenceMessage ||
+        "No high-confidence medical evidence was found for this specific question.";
+      candidateBody = candidateWithFooter;
+      ragCitations = [];
+    } else if (allDocumentsUnreadable) {
       // Deterministic safe response: never ask the model to summarise evidence
       // that was not extracted. The static text still passes the safety gate.
       logSafetyOutcome(req, {

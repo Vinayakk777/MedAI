@@ -153,6 +153,31 @@ describe("CitationEngine.buildCitations", () => {
     expect(result.evidenceGroups[0]).toMatchObject({ organization: "WHO", totalRelevance: 0.9 });
   });
 
+  it("preserves per-method ranks and exact character offsets", async () => {
+    seedDoc({ id: "doc-1", title: "Guideline" });
+
+    const result = await engine.buildCitations(
+      [
+        ranked({
+          startOffset: 120,
+          endOffset: 260,
+          semanticRank: 2,
+          keywordRank: 1,
+          hybridRank: 1,
+        }),
+      ],
+      { text: "q" },
+    );
+
+    expect(result.citations[0]).toMatchObject({
+      startOffset: 120,
+      endOffset: 260,
+      semanticRank: 2,
+      keywordRank: 1,
+      hybridRank: 1,
+    });
+  });
+
   it("labels the final chunk as N/N, not N+1/N", async () => {
     seedDoc({ id: "doc-1", title: "Guideline" });
 
@@ -453,6 +478,37 @@ describe("RagEngine", () => {
     expect(response.citations).toEqual([]);
     expect(response.noEvidenceMessage).toContain("No high-confidence medical evidence");
     expect(response.wasFallback).toBe(false);
+  });
+
+  it("returns insufficient_evidence when the best citation is below the floor", async () => {
+    seedDoc({ id: "doc-1", organization: "WHO", title: "Headache guidance" });
+    const engine = new RagEngine({
+      vectorStore: createVectorStore([vectorResult({ score: 0.9 })]),
+      embedder: createEmbedder(),
+      retrievalConfig: { minEvidenceScore: 0.99 },
+    });
+
+    const response = await engine.query({ text: "headache guidance for adults" });
+
+    expect(response.outcome).toBe("insufficient_evidence");
+    expect(response.hasEvidence).toBe(false);
+    expect(response.citations).toEqual([]);
+    expect(response.topEvidenceScore).toBeGreaterThan(0);
+    expect(response.topEvidenceScore).toBeLessThan(0.99);
+  });
+
+  it("marks grounded evidence as answered with a top evidence score", async () => {
+    seedDoc({ id: "doc-1", organization: "WHO", title: "Headache guidance" });
+    const engine = new RagEngine({
+      vectorStore: createVectorStore([vectorResult({ score: 0.9 })]),
+      embedder: createEmbedder(),
+    });
+
+    const response = await engine.query({ text: "headache guidance for adults" });
+
+    expect(response.outcome).toBe("answered");
+    expect(response.hasEvidence).toBe(true);
+    expect(response.topEvidenceScore).toBeGreaterThanOrEqual(0.3);
   });
 
   it("falls back gracefully when retrieval throws", async () => {

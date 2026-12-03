@@ -84,12 +84,20 @@ export class CitationEngine {
         evidenceText: result.content.slice(0, 500),
         confidence,
         relevanceScore: result.reRankScore,
+        // Fused retrieval score kept separately so the abstention floor can
+        // use the stronger signal without changing confidence/group totals.
+        retrievalScore: result.originalScore,
         section: result.section ?? (result.heading ?? undefined),
         author: doc.author ?? undefined,
         journal: (docMeta.journal as string) ?? undefined,
         pmcid: (docMeta.pmcid as string) ?? undefined,
         sourceUrl: doc.url ?? (docMeta.sourceUrl as string) ?? undefined,
         origin,
+        startOffset: result.startOffset,
+        endOffset: result.endOffset,
+        semanticRank: result.semanticRank,
+        keywordRank: result.keywordRank,
+        hybridRank: result.hybridRank,
       });
     }
 
@@ -154,6 +162,11 @@ export class CitationEngine {
       confidence: c.confidence,
       relevanceScore: c.relevanceScore,
       pipelineStage: params.pipelineStage ?? null,
+      semanticRank: c.semanticRank ?? null,
+      keywordRank: c.keywordRank ?? null,
+      hybridRank: c.hybridRank ?? null,
+      startOffset: c.startOffset ?? null,
+      endOffset: c.endOffset ?? null,
     }));
 
     try {

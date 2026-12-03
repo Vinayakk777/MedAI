@@ -6,9 +6,35 @@ import {
   EMBEDDING_DIMENSIONS,
 } from "@workspace/db";
 import { eq, and, count, sql } from "drizzle-orm";
-import { EmbeddingProvider, IngestionResult } from "../types";
+import {
+  EmbeddingProvider,
+  IngestionResult,
+  type SourceStatus,
+} from "../types";
 import { getChunker, getAllChunkers } from "./chunkingStrategy";
+import { locateChunkOffsets } from "./offsets";
 import { getActiveProviders, fetchFromProvider } from "../providers/knowledgeSourceProvider";
+
+/**
+ * Ingestion governance.
+ *
+ * Only documents that are explicitly synthetic fixtures or have been cleared
+ * for use may enter the shared knowledge base. `pending` (and any unknown
+ * value) is rejected so a half-reviewed source cannot silently become
+ * retrieval evidence. Omitting the field keeps internal/test callers working
+ * and is recorded as `synthetic`.
+ */
+const ALLOWED_SOURCE_STATUSES: readonly SourceStatus[] = ["synthetic", "cleared"];
+
+export function normalizeSourceStatus(value: unknown): SourceStatus | undefined {
+  if (value === undefined || value === null || value === "") return "synthetic";
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "synthetic" || normalized === "cleared" || normalized === "pending") {
+    return normalized;
+  }
+  return undefined;
+}
 
 /**
  * Truncated, single-line error text safe to return to an admin caller.
@@ -70,6 +96,8 @@ export class IngestionPipeline {
     metadata?: Record<string, unknown>;
     chunkerName?: string;
     chunkOptions?: { maxChunkSize?: number; chunkOverlap?: number };
+    /** Governance gate: synthetic and cleared are accepted, pending is not. */
+    sourceStatus?: SourceStatus | string;
     /**
      * Re-indexing deletes the old chunks and then re-ingests the same document.
      * Duplicate detection would otherwise match the document's own checksum and
@@ -79,9 +107,28 @@ export class IngestionPipeline {
     /** Update this document row in place instead of inserting a new one. */
     reuseDocumentId?: string;
   }): Promise<IngestionResult> {
+    const sourceStatus = normalizeSourceStatus(params.sourceStatus);
+    if (!sourceStatus || !ALLOWED_SOURCE_STATUSES.includes(sourceStatus)) {
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        sourceStatus,
+        error: "source_status_not_cleared",
+      };
+    }
+
     const chunker = getChunker(params.chunkerName ?? "recursive_character");
     if (!chunker) {
-      return { documentId: "", title: params.title, chunkCount: 0, success: false, error: "Unknown chunker" };
+      return {
+        documentId: "",
+        title: params.title,
+        chunkCount: 0,
+        success: false,
+        sourceStatus,
+        error: "Unknown chunker",
+      };
     }
 
     // The pgvector column is fixed at EMBEDDING_DIMENSIONS. Refuse to write a
@@ -132,6 +179,7 @@ export class IngestionPipeline {
       url: params.url ?? null,
       author: params.author ?? null,
       metadata: params.metadata ?? {},
+      sourceStatus,
       checksum: pmcid ? `pmcid:${pmcid}` : null,
       isIndexed: false,
     };
@@ -196,9 +244,19 @@ export class IngestionPipeline {
         title: params.title,
         chunkCount: 0,
         success: false,
+        sourceStatus,
         error: "no_chunks",
       };
     }
+
+    // Record exact character offsets before trimming/merging information is
+    // lost. Chunks that do not appear verbatim stay offset-less rather than
+    // citing the wrong range.
+    const offsets = locateChunkOffsets(params.content, chunks);
+    chunks = chunks.map((chunk, index) => ({
+      ...chunk,
+      ...offsets[index],
+    }));
 
     // Generate embeddings in batches. Provider failures are the most common
     // ingestion problem (invalid key, quota, retired model), so surface a
@@ -258,6 +316,8 @@ export class IngestionPipeline {
           section: r.chunk.section ?? null,
           heading: r.chunk.heading ?? null,
           wordCount: r.chunk.wordCount,
+          startOffset: r.chunk.startOffset ?? null,
+          endOffset: r.chunk.endOffset ?? null,
           embedding: r.embedding,
           metadata: {
             ...(r.chunk.metadata ?? {}),
@@ -327,6 +387,7 @@ export class IngestionPipeline {
             tags: docMeta.tags,
             url: docMeta.url,
             metadata: docMeta.metadata,
+            sourceStatus: "cleared",
           });
           results.push(result);
         }
@@ -369,6 +430,7 @@ export class IngestionPipeline {
       tags: doc.tags ?? [],
       url: doc.url ?? undefined,
       metadata: doc.metadata as Record<string, unknown> | undefined,
+      sourceStatus: (doc.sourceStatus as SourceStatus | undefined) ?? "synthetic",
       reuseDocumentId: documentId,
     });
   }

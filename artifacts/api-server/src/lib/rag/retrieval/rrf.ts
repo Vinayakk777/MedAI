@@ -43,6 +43,8 @@ function mergeFields(
     contentPreview: target.contentPreview ?? incoming.contentPreview,
     section: target.section ?? incoming.section,
     heading: target.heading ?? incoming.heading,
+    startOffset: target.startOffset ?? incoming.startOffset,
+    endOffset: target.endOffset ?? incoming.endOffset,
     semanticScore: Math.max(target.semanticScore, incoming.semanticScore),
     keywordScore: Math.max(target.keywordScore, incoming.keywordScore),
     combinedScore: target.combinedScore,
@@ -135,11 +137,12 @@ export function fuseWithReciprocalRankFusion(
 
       return a.result.chunkId.localeCompare(b.result.chunkId);
     })
-    .map((entry) => ({
+    .map((entry, index) => ({
       ...entry.result,
       combinedScore: entry.rrfScore / denominator,
       rrfScore: entry.rrfScore,
       semanticRank: entry.semanticRank,
       keywordRank: entry.keywordRank,
+      hybridRank: index + 1,
     }));
 }

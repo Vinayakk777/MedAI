@@ -3,6 +3,12 @@ import { sql, eq, and, inArray, count } from "drizzle-orm";
 import { BaseVectorStore } from "./vectorStore";
 import { VectorSearchQuery, VectorSearchResult } from "../types";
 
+function toOptionalInt(value: unknown): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export class PgVectorStore extends BaseVectorStore {
   readonly name = "pgvector";
   /** Last vector-search failure, exposed for admin diagnostics. */
@@ -44,8 +50,11 @@ export class PgVectorStore extends BaseVectorStore {
     const embedding = query.embedding;
     const embeddingStr = `[${embedding.join(",")}]`;
 
-    // Build filter conditions
-    const conditions: ReturnType<typeof sql>[] = [];
+    // Build filter conditions. Governance: documents marked `pending` are not
+    // retrieval evidence even if they still have chunks from an earlier index.
+    const conditions: ReturnType<typeof sql>[] = [
+      sql`md.source_status <> 'pending'`,
+    ];
 
     if (query.filters && query.filters.length > 0) {
       for (const filter of query.filters) {
@@ -82,9 +91,12 @@ export class PgVectorStore extends BaseVectorStore {
           dc.content_preview as "contentPreview",
           dc.section,
           dc.heading,
+          dc.start_offset as "startOffset",
+          dc.end_offset as "endOffset",
           dc.metadata,
           1 - (dc.embedding <=> ${embeddingStr}::vector) as "score"
         FROM document_chunks dc
+        JOIN medical_documents md ON md.id = dc.document_id
         ${whereClause}
         ORDER BY dc.embedding <=> ${embeddingStr}::vector ASC
         LIMIT ${topK}
@@ -101,6 +113,8 @@ export class PgVectorStore extends BaseVectorStore {
           contentPreview: r.contentPreview ? String(r.contentPreview) : undefined,
           section: r.section ? String(r.section) : undefined,
           heading: r.heading ? String(r.heading) : undefined,
+          startOffset: toOptionalInt(r.startOffset),
+          endOffset: toOptionalInt(r.endOffset),
           score: Number(r.score),
           metadata: r.metadata ? (typeof r.metadata === "string" ? JSON.parse(r.metadata) : r.metadata) : undefined,
         }));

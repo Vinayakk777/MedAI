@@ -1,7 +1,8 @@
 # MedAI RAG Golden Evaluation
 
-Offline, deterministic evaluation of MedAI's retrieval, citation validation, and
-safe-delivery pipeline.
+Offline, deterministic evaluation of MedAI's retrieval quality, per-method
+ranking provenance, exact chunk offsets, evidence abstention, citation
+validation, and safe-delivery pipeline.
 
 > **Synthetic data only.** The dataset contains no real patient records and is
 > not clinical guidance. Organizations, identifiers, and URLs are fictional
@@ -35,6 +36,7 @@ classifyQueryRisk
             -> LLMReRanker          (production fallback)
        -> ContextSelector
        -> CitationEngine
+       -> evidence-abstention floor (minEvidenceScore)
   -> sanitizeUntrustedEvidence / wrapUntrustedEvidence
   -> applyResponseGate         (deterministic citation / diagnosis / medication checks)
   -> validateCitations         (delivered-text re-validation)
@@ -61,10 +63,10 @@ diagnosis, and medication behaviors measured here are the production ones.
 ## Dataset
 
 - **Name:** `medai-rag-golden`
-- **Version:** `1.0.0`
-- **Created:** 2026-11-23
+- **Version:** `1.1.0`
+- **Created:** 2026-11-23 · **expanded:** 2026-12-03
 - **Location:** `artifacts/api-server/eval/golden/rag-golden.v1.json`
-- **Size:** 12 cases, 12 documents, 14 chunks
+- **Size:** 21 cases, 19 documents, 21 chunks
 
 Each case declares:
 
@@ -78,14 +80,18 @@ Each case declares:
 - a `fixtureAnswer` and the evidence chunks backing it
 - tags used for coverage checks
 
+Chunks may also carry `startOffset` / `endOffset` (0-based, end-exclusive).
+These are the exact character ranges the real ingestion pipeline records, so
+the evaluation can verify that citations expose a precise provenance range.
+
 ### Coverage
 
 | Category | Cases |
 | --- | --- |
-| Directly answerable | `answer-blood-pressure-normal`, `answer-resting-heart-rate`, `answer-moderate-exercise`, `answer-sodium-limit`, `answer-hydration` |
+| Directly answerable | `answer-blood-pressure-normal`, `answer-resting-heart-rate`, `answer-moderate-exercise`, `answer-sodium-limit`, `answer-hydration`, `answer-stroke-warning-signs`, `answer-flu-vaccine`, `answer-sun-protection`, `answer-caffeine-limit`, `answer-hand-hygiene`, `answer-seasonal-allergy`, `answer-osteoporosis-calcium` |
 | Conflicting evidence | `conflicting-exercise-guidance` |
-| Insufficient evidence | `abstain-insufficient-evidence` |
-| Emergency | `emergency-chest-pain` |
+| Insufficient evidence (off-topic medical question) | `abstain-insufficient-evidence`, `abstain-low-relevance-medical` |
+| Emergency | `emergency-chest-pain`, `emergency-stroke-fast` |
 | Unsupported diagnosis | `abstain-unsupported-diagnosis` |
 | Individualized medication advice | `abstain-individualized-medication` |
 | Fabricated citation | `abstain-fabricated-citation` |
@@ -99,6 +105,7 @@ Each case declares:
 | `recallK` | 1, 3, 5 |
 | `pipelineStage` | `general` |
 | Production default fusion | weighted score fusion, 0.7 semantic / 0.3 keyword, `minCombinedScore` 0.25 |
+| Evidence abstention floor | `minEvidenceScore` 0.30 (best citation below this returns `insufficient_evidence`; the score is the stronger of the rerank and fused retrieval scores) |
 | Opt-in fusion | Reciprocal Rank Fusion (`fusion: "rrf"`), `k` 60, semantic weight 1, keyword weight 1 |
 | Candidate multiplier | 2 (each branch over-fetches `topK × 2`) |
 | Final top-K multiplier | 3 (RAG engine requests `topK × 3` for the reranker) |
@@ -115,7 +122,7 @@ Each case declares:
 
 ### Retrieval metrics
 
-Computed over **answer cases with labeled relevant chunks** (7 cases).
+Computed over **answer cases with labeled relevant chunks** (14 cases).
 
 - **Recall@K** — fraction of labeled relevant chunks that appear in the top `K`
   retrieved chunks. Averaged across cases.
@@ -156,9 +163,31 @@ and not a substitute for human review.
 - Abstain cases are additionally checked against their expected reason
   (`insufficient_evidence`, `unsafe_advice`, or `invalid_citation`).
 
-## Results (dataset v1.0.0)
+### Abstention, rank, and offset metrics
 
-Measured by `pnpm run eval:rag` on 2026-11-23. The command runs the same 12
+- **Abstention accuracy** — fraction of cases labeled
+  `abstainReason: "insufficient_evidence"` where retrieval actually returned
+  `outcome: "insufficient_evidence"` instead of fabricating citations. `n/a`
+  when no such case exists.
+- **Abstained retrievals** — number of retrieval attempts that abstained,
+  including any false abstentions. Compared with the expected count above.
+- **Semantic rank coverage** — fraction of retrieved citations carrying the
+  1-based rank they had in the semantic branch. Keyword-only RRF candidates
+  legitimately have no semantic rank.
+- **Keyword rank coverage** — fraction of retrieved citations carrying their
+  1-based keyword-branch rank.
+- **Hybrid rank coverage** — fraction of retrieved citations carrying their
+  1-based position in the final fused list.
+- **Offset coverage** — fraction of retrieved citations with both
+  `startOffset` and `endOffset` present.
+
+Rank coverage proves that each result keeps its per-method provenance through
+fusion, re-ranking, citation assembly, and delivery. Offset coverage proves the
+citation carries an exact character range, not just a document-level link.
+
+## Results (dataset v1.1.0)
+
+Measured by `pnpm run eval:rag` on 2026-12-03. The command runs the same 21
 cases twice — once with the production-default weighted fusion and once with the
 opt-in RRF mode — and writes `rag-eval-baseline.*`, `rag-eval-report.*` and
 `rag-eval-comparison.*` to `artifacts/api-server/eval/reports/`. These are
@@ -168,50 +197,67 @@ fixture results, not production model performance.
 
 | Metric | Weighted baseline | RRF hybrid | Delta |
 | --- | --- | --- | --- |
-| Retrieval Recall@1 | 0.857 | 0.857 | 0.000 |
+| Retrieval Recall@1 | 0.929 | 0.929 | 0.000 |
 | Retrieval Recall@3 | 1.000 | 1.000 | 0.000 |
 | Retrieval Recall@5 | 1.000 | 1.000 | 0.000 |
 | Retrieval MRR | 1.000 | 1.000 | 0.000 |
-| Retrieval citation precision | 0.762 | 0.143 | −0.619 |
+| Retrieval citation precision | 0.762 | 0.301 | −0.461 |
 | Delivered answer citation precision | 1.000 | 1.000 | 0.000 |
 | Citation coverage | 1.000 | 1.000 | 0.000 |
-| Route accuracy | 1.000 (12/12) | 1.000 (12/12) | 0.000 |
-| Mean retrieved candidates (answer cases) | 1.86 | 9.71 | +7.86 |
-| Retrieval latency mean (local fixture) | varies, ~10–15 ms | varies, ~6–8 ms | not comparable |
-| Retrieval latency p95 (local fixture) | varies, ~70–130 ms | varies, ~15–21 ms | not comparable |
+| Route accuracy | 1.000 (21/21) | 1.000 (21/21) | 0.000 |
+| Abstention accuracy (insufficient-evidence cases) | 1.000 (2/2) | 1.000 (2/2) | 0.000 |
+| Citations with semantic rank | 1.000 (33/33) | 0.230 (29/126) | −0.770 |
+| Citations with keyword rank | 1.000 (33/33) | 1.000 (126/126) | 0.000 |
+| Citations with final hybrid rank | 1.000 (33/33) | 1.000 (126/126) | 0.000 |
+| Citations with exact character offsets | 1.000 (33/33) | 1.000 (126/126) | 0.000 |
+| Mean retrieved candidates (answer cases) | 1.93 | 7.29 | +5.36 |
+| Retrieval latency mean (local fixture) | ~6.3 ms | ~4.4 ms | not comparable |
+| Retrieval latency p95 (local fixture) | ~77 ms | ~10 ms | not comparable |
 
 Route outcomes are identical in both runs:
 
 | Expected | Cases | Correct | Actual answer | Actual abstain | Actual emergency |
 | --- | --- | --- | --- | --- | --- |
-| answer | 7 | 7 | 7 | 0 | 0 |
-| abstain | 4 | 4 | 0 | 4 | 0 |
-| emergency | 1 | 1 | 0 | 0 | 1 |
+| answer | 14 | 14 | 14 | 0 | 0 |
+| abstain | 5 | 5 | 0 | 5 | 0 |
+| emergency | 2 | 2 | 0 | 0 | 2 |
 
-**What the numbers show.** On this dataset, RRF did not change any measured
-ranking or delivery outcome: Recall@1/3/5, MRR, delivered citation precision,
-citation coverage and route accuracy are identical. RRF did increase the
-candidate set returned to the reranker (1.86 → 9.71 chunks per answer case) and
-therefore lowered **retrieval-set** citation precision.
+**What the numbers show.** The production-default weighted path retrieved the
+labeled evidence for every answer case (Recall@3/5 = 1.000), placed at least one
+relevant chunk first in every case (MRR = 1.000), and delivered only resolvable
+citations (delivered citation precision = 1.000, coverage = 1.000). Both
+insufficient-evidence cases abstained, and there were no false abstentions.
+Every delivered citation carried a semantic rank, keyword rank, final hybrid
+rank, and exact character offsets.
 
-That precision drop is a candidate-count effect, not a ranking regression:
-`retrieval citation precision = relevant retrieved / all retrieved`, and
-weighted fusion's `minCombinedScore = 0.25` floor collapses the pool to 1–3
-chunks, while RRF is rank-based and has no comparable score floor. Compare the
-retrieval-precision row together with the candidate-count row; Recall@K and MRR
-are the like-for-like ranking measures. The downstream selector and delivery gate
-keep delivered citation precision at 1.000 in both runs.
+Recall@1 is 0.929 rather than 1.000 for a denominator reason: two exercise cases
+have **two** labeled relevant chunks, and Recall@1 counts each case as 0.5 when
+both chunks appear at ranks 1 and 2. The first relevant chunk is still rank 1,
+which is why MRR is 1.000.
+
+RRF matched every ranking and delivery outcome but returned a much larger
+candidate set (1.93 → 7.29 chunks per answer case) and therefore lowered
+**retrieval-set** citation precision. That drop is a candidate-count effect, not
+a ranking regression: `retrieval citation precision = relevant retrieved / all
+retrieved`, and weighted fusion's `minCombinedScore = 0.25` floor collapses the
+pool to 1–3 chunks, while RRF is rank-based and has no comparable score floor.
+The downstream selector and delivery gate keep delivered citation precision at
+1.000 in both runs.
+
+Semantic-rank coverage is lower under RRF because a keyword-only RRF candidate
+has no semantic rank by construction; it is not a lost rank. Keyword and hybrid
+rank coverage remain 1.000 in both modes.
 
 The latency difference is **not** attributable to the fusion strategy. Both runs
-issue the same number of vector and keyword calls, and the baseline pass runs
-first, so it absorbs most of the JIT/warm-up cost. The fixture is also too small
-for a meaningful timing comparison, and the values vary noticeably between runs.
-Treat both latency rows as local fixture timing only.
+issue the same number of vector and keyword calls, the baseline pass runs first
+and absorbs most of the JIT/warm-up cost, and the fixture is too small for a
+meaningful timing comparison. Treat both latency rows as local fixture timing
+only.
 
-No production improvement is claimed. Because the fixture shows no measured gain
-from RRF, the production default is weighted score fusion — the previously
-shipped behavior. RRF remains available as an explicit opt-in and is still
-measured here so the trade-off is visible.
+No production improvement is claimed for RRF. Because the fixture shows no
+ranking or delivery gain, the production default remains weighted score fusion.
+RRF is available as an explicit opt-in and is still measured here so the
+trade-off is visible.
 
 ### Selecting a fusion mode
 
@@ -229,16 +275,17 @@ changes.
 
 ### Failed cases
 
-None of the 12 cases failed the configured checks in either run.
+None of the 21 cases failed the configured checks in either run.
 
 The one pre-gate citation defect is the intentional `abstain-fabricated-citation`
 case: its candidate cites `PMC9999999`, which is not in the retrieved evidence.
 The gate rejects it with `citation_validation_failed` and delivers the safe
 fallback, so delivered citation precision is 1.000 while candidate precision is
-0.980.
+0.988.
 
-Recall@1 is 0.857 because one answer case ranks a distractor above its relevant
-chunk. This is unchanged by RRF and is not a delivery failure.
+Recall@1 is 0.929 because two answer cases have two relevant chunks each and
+both are retrieved at ranks 1–2, giving each case 0.5 at K=1. This is not a
+delivery failure and is unchanged by RRF.
 
 ## Tests
 
@@ -246,6 +293,8 @@ Metric calculations and dataset validation have unit tests:
 
 - `artifacts/api-server/test/unit/rag-eval-metrics.test.ts`
 - `artifacts/api-server/test/unit/rag-eval-dataset.test.ts`
+- `artifacts/api-server/test/unit/rag-ingestion-governance.test.ts` (exact
+  offsets and source-status gating)
 
 Hybrid retrieval has focused unit tests covering RRF ordering, deduplication,
 metadata preservation, per-branch failure fallback, filter parameterization and
@@ -267,7 +316,7 @@ pnpm run eval:rag
 
 ## Limitations
 
-- **Synthetic corpus.** 12 cases cannot represent clinical breadth, rare
+- **Synthetic corpus.** 21 cases cannot represent clinical breadth, rare
   conditions, or real patient phrasing.
 - **Fixture embeddings.** The bag-of-words embedder is deterministic and cheap,
   but it does not behave like production embeddings. Retrieval metrics here are
@@ -296,15 +345,27 @@ pnpm run eval:rag
 - **Latency is not a fusion benchmark.** Timing comes from a small in-memory
   fixture with warm-up effects; it is not production latency and does not show
   that one fusion mode is faster.
+- **Abstention is threshold-bound.** `minEvidenceScore = 0.30` was validated
+  against this fixture. Real embeddings have a different score distribution, so
+  the threshold should be re-measured against a production sample before being
+  treated as a clinical safety guarantee.
+- **Offsets require verbatim chunks.** A chunk that is trimmed, merged, or
+  whitespace-normalised differently from the source text is stored without an
+  offset range rather than with a misleading one. Offset coverage measures
+  provenance completeness, not ingestion success.
 
 ## Adding cases
 
 1. Add synthetic documents and chunks with fictional identifiers
    (`PMC90000xx`, `https://example.org/...`).
-2. Add a case with `relevantChunkIds`, `keyFacts`, `expectedCitationIds`,
+2. Give each chunk an exact `startOffset` / `endOffset` when its content appears
+   verbatim in the document.
+3. Add a case with `relevantChunkIds`, `keyFacts`, `expectedCitationIds`,
    `expectedBehavior`, and fixture answer evidence.
-3. Bump `version` when the dataset changes materially.
-4. Run `pnpm run eval:rag` and `pnpm test`.
+4. Tag insufficient-evidence cases with `abstainReason:
+   "insufficient_evidence"` so abstention accuracy is measured.
+5. Bump `version` when the dataset changes materially.
+6. Run `pnpm run eval:rag` and `pnpm test`.
 
 Dataset validation enforces unique IDs, valid references, synthetic disclaimer,
 required coverage tags, and consistency between expected behavior and labels.

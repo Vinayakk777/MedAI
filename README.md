@@ -1,4 +1,4 @@
-# MediBot-Core — AI-Powered Medical Assistant
+# MedAI — AI-Powered Medical Assistant
 
 <div align="center">
 

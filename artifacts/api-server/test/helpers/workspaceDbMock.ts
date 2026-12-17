@@ -764,6 +764,29 @@ export function createWorkspaceDbMock() {
     "createdAt",
   ]);
 
+  // ─── Product insights (feedback + usage) ───
+
+  const answerFeedbackTable = defineTable("answerFeedback", [
+    "id",
+    "userId",
+    "conversationId",
+    "messageId",
+    "rating",
+    "note",
+    "createdAt",
+    "updatedAt",
+  ]);
+
+  const usageDailyTable = defineTable("usageDaily", [
+    "id",
+    "day",
+    "visitorHash",
+    "sessionHash",
+    "requests",
+    "firstSeenAt",
+    "lastSeenAt",
+  ]);
+
   // ─── Voice ───
 
   const voiceSessionsTable = defineTable("voiceSessions", [
@@ -858,6 +881,8 @@ export function createWorkspaceDbMock() {
     alertEventsTable,
     auditLogsTable,
     anonymizedEventsTable,
+    answerFeedbackTable,
+    usageDailyTable,
     voiceSessionsTable,
     voiceTranscriptsTable,
     voiceAudioChunksTable,

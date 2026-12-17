@@ -1,4 +1,5 @@
 import { getAccessToken } from "./auth-token";
+import { getUsageIds } from "./usage-id";
 
 /**
  * Thrown by `apiFetch` for non-2xx responses. Callers can branch on `status`
@@ -25,6 +26,10 @@ async function withAuthHeaders(init: RequestInit = {}): Promise<Headers> {
   if (init.body && !(init.body instanceof FormData) && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
+  // Pseudonymous usage counters. The server hashes these before storing them.
+  const usage = getUsageIds();
+  if (!headers.has("x-usage-visitor")) headers.set("x-usage-visitor", usage.visitorId);
+  if (!headers.has("x-usage-session")) headers.set("x-usage-session", usage.sessionId);
   return headers;
 }
 

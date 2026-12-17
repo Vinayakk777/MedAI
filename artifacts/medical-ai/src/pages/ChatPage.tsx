@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, PanelLeftClose, PanelLeftOpen, Sparkles, LayoutDashboard, LogOut, UserRound, Sun, Moon, Trash2, Stethoscope } from "lucide-react";
@@ -226,6 +226,22 @@ export default function ChatPage() {
     queryFn: () => apiFetch(`/api/conversations/${activeConvId}`),
     enabled: !!activeConvId && !isLocallyManagedConv,
   });
+
+  type FeedbackRow = { messageId: string; rating: "up" | "down"; note: string | null };
+
+  const { data: feedbackData } = useQuery<{ feedback: FeedbackRow[] }>({
+    queryKey: ["feedback", activeConvId],
+    queryFn: () => apiFetch(`/api/feedback?conversationId=${activeConvId}`),
+    enabled: !!activeConvId,
+  });
+
+  const feedbackByMessage = useMemo(() => {
+    const map: Record<string, "up" | "down"> = {};
+    for (const row of feedbackData?.feedback ?? []) {
+      map[row.messageId] = row.rating;
+    }
+    return map;
+  }, [feedbackData]);
 
   useEffect(() => {
     if (!activeConvId || !convData) return;
@@ -577,7 +593,7 @@ export default function ChatPage() {
                   }
                   if (m.id === tempAiId) {
                     const am = toClientMsg(donePayload!.aiMessage);
-                    return { ...m, content: am.content };
+                    return { ...m, content: am.content, serverId: am.id };
                   }
                   return m;
                 }),
@@ -824,6 +840,8 @@ export default function ChatPage() {
                     message={msg}
                     isLatest={i === messages.length - 1 && msg.role === "ai"}
                     onRetry={msg.isError ? handleRetry : undefined}
+                    conversationId={activeConvId}
+                    initialFeedback={feedbackByMessage[msg.serverId ?? msg.id] ?? null}
                     evidenceAttachments={
                       msg.role === "ai"
                         ? findPrecedingUserAttachments(messages, i)

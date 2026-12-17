@@ -349,3 +349,40 @@ ALTER TABLE IF EXISTS citation_records
   ADD COLUMN IF NOT EXISTS hybrid_rank integer,
   ADD COLUMN IF NOT EXISTS start_offset integer,
   ADD COLUMN IF NOT EXISTS end_offset integer;
+
+-- 13. Product feedback and pseudonymous usage counting (infra-only).
+--     `answer_feedback` stores one vote per user per message.
+--     `usage_daily` stores only salted hashes of client-generated IDs.
+
+CREATE TABLE IF NOT EXISTS answer_feedback (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  conversation_id uuid NOT NULL,
+  message_id text NOT NULL,
+  rating varchar(16) NOT NULL,
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS answer_feedback_user_message_idx
+  ON answer_feedback (user_id, message_id);
+CREATE INDEX IF NOT EXISTS answer_feedback_conversation_idx
+  ON answer_feedback (conversation_id);
+CREATE INDEX IF NOT EXISTS answer_feedback_created_idx
+  ON answer_feedback (created_at);
+
+CREATE TABLE IF NOT EXISTS usage_daily (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  day date NOT NULL,
+  visitor_hash text NOT NULL,
+  session_hash text NOT NULL,
+  requests integer NOT NULL DEFAULT 1,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS usage_daily_day_visitor_session_idx
+  ON usage_daily (day, visitor_hash, session_hash);
+CREATE INDEX IF NOT EXISTS usage_daily_day_idx
+  ON usage_daily (day);

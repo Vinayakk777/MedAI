@@ -92,6 +92,10 @@ export default function RagAdminPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <a href="/admin/insights"
+              className="px-2.5 py-1.5 text-[10px] rounded-lg text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 transition-all">
+              Usage &amp; Feedback
+            </a>
             <button onClick={() => clearCache.mutate()}
               className="px-2.5 py-1.5 text-[10px] rounded-lg text-muted-foreground/60 hover:text-foreground border border-white/10 hover:bg-white/5 transition-all">
               Clear Cache

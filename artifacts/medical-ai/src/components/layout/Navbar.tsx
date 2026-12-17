@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X, Sun, Moon, Activity, LogOut, LayoutDashboard, MessageSquare, UserRound } from "lucide-react";
+import { Menu, X, Sun, Moon, Activity, LogOut, LayoutDashboard, MessageSquare, UserRound, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/auth";
@@ -96,6 +96,14 @@ function UserMenu() {
                 <UserRound className="w-4 h-4" />
                 Edit profile
               </button>
+              <Link
+                href="/admin/insights"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-white/4 transition-colors"
+              >
+                <BarChart3 className="w-4 h-4" />
+                Usage &amp; feedback
+              </Link>
             </div>
             <div className="border-t border-white/5 py-1">
               <button

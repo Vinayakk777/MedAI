@@ -21,6 +21,7 @@ const NotFound      = lazy(() => import("@/pages/not-found"));
 const ClinicianPortalPage = lazy(() => import("@/pages/ClinicianPortalPage"));
 const DocumentsPage = lazy(() => import("@/pages/DocumentsPage"));
 const RagAdminPage = lazy(() => import("@/pages/RagAdminPage"));
+const ProductInsightsPage = lazy(() => import("@/pages/ProductInsightsPage"));
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -87,6 +88,16 @@ function ProtectedClinicianPortal() {
   );
 }
 
+function ProtectedProductInsights() {
+  const { user, loading } = useAuth();
+  if (loading) return <PageLoader />;
+  return (
+    <>
+      {user ? <ProductInsightsPage /> : <Redirect to="/sign-in" />}
+    </>
+  );
+}
+
 function AnimatedRouter() {
   const [location] = useLocation();
 
@@ -103,6 +114,7 @@ function AnimatedRouter() {
         <Route path="/clinician/*?" component={ProtectedClinicianPortal} />
         <Route path="/documents" component={DocumentsPage} />
         <Route path="/rag-admin" component={RagAdminPage} />
+        <Route path="/admin/insights" component={ProtectedProductInsights} />
         <Route component={NotFound} />
       </Switch>
     </AnimatePresence>

@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { usageTracking } from "./lib/usage/usageTracker";
 import {
   createRateLimiter,
   isOriginAllowed,
@@ -57,6 +58,7 @@ app.use(express.urlencoded({
 }));
 
 app.use("/api", createRateLimiter({ windowMs: 60_000, max: 300 }));
+app.use("/api", usageTracking);
 app.use("/api", router);
 
 // Unknown API paths must not fall through to the SPA: returning index.html with

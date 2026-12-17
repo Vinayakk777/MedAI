@@ -94,8 +94,8 @@ Then start the API only.
 | `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
 | `GOOGLE_HEALTH_CLIENT_SECRET` | *(optional)* your Google OAuth client secret |
 | `GOOGLE_HEALTH_REDIRECT_URI` | *(optional)* `https://<your-app>.onrender.com/dashboard` |
-| `RUN_SCHEMA_CATCHUP` | `1` — applies the idempotent catch-up migration at boot |
-| `USAGE_HASH_SALT` | *(recommended)* long random string; salts pseudonymous usage hashes |
+| `RUN_SCHEMA_CATCHUP` | `1` — applies the idempotent catch-up migration at boot (creates `answer_feedback` and `usage_daily` on older databases) |
+| `USAGE_HASH_SALT` | *(recommended)* long random string; salts the pseudonymous usage hashes. Changing it resets usage counts. |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
 > **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable and answers arrive without sources (the rest of the app works). Google's 768-dim vectors are zero-padded to the 1536-wide pgvector column, so citations work without an OpenAI key.
@@ -219,6 +219,82 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 - **Kinde** free — 10,500 MAU (no pausing, no custom domain needed).
 - **UptimeRobot** free — 50 monitors.
 - **Total: $0/mo.**
+
+---
+
+## 11. Platform comparison for warm instances + persistent disk
+
+If the free Render + UptimeRobot combination proves insufficient (cold starts still perceptible, disk not persistent across deploys, or user count grows beyond ~10), consider migrating to a platform with warm instances and persistent storage. The table below compares four candidates as of **2026-12-14**.
+
+| Platform | Monthly Cost (est.) | Cold Start | Persistent Disk | Regions | Notes |
+|---|---|---|---|---|---|
+| **Fly.io** (shared CPU, 256 MB) | ~$0–5 (free allowance covers ~1 small VM) | ~1–2 s (first request after scale-to-zero) | Yes (volumes, $0.15/GB/mo) | 18+ global | Free allowance: 3 shared-CPU VMs + 3 GB volume. Scale-to-zero optional. Strong Docker support. |
+| **Railway** (hobby) | $5 (after trial) | ~2–5 s (idle) | Yes (included) | US, EU, APAC | Simple GitHub deploy. No free tier after trial. Usage-based billing can spike. |
+| **$5 VPS** (e.g., Hetzner CX22, DigitalOcean Basic) | $4–6 | **None** (always on) | Yes (local SSD, 40–80 GB) | 5–15 | Full control. Requires systemd, nginx, certbot, backups. No managed Postgres/SSL. |
+| **Cloudflare Containers** (beta) | ~$0–5 (pay per request/CPU-ms) | ~50–200 ms (warm) | Yes (R2, D1, or volume) | 300+ edge | Most serverless-like. Still beta; limited docs. Best for edge workloads. |
+
+**Recommendation:** **Fly.io** for the next step.
+- Free allowance covers a small VM + 1 GB volume (enough for uploads + SQLite/Postgres sidecar).
+- Cold start only on first request after scale-to-zero; disable scale-to-zero for ~$2/mo to eliminate it entirely.
+- Native Docker deploy matches current build output.
+- Persistent volumes survive redeploys — uploads no longer lost.
+- Can keep Neon for Postgres (managed) and only move compute.
+
+**Migration path (not executed yet):**
+1. `fly launch` → generates `fly.toml` from Dockerfile.
+2. `fly volumes create uploads --size 1` → persistent disk for uploads.
+3. Set `STORAGE_BACKEND=s3` with R2 credentials (Phase 4) or use Fly volume directly.
+4. Deploy: `fly deploy`.
+5. Update DNS / Render → Fly.
+
+Do **not** migrate yet. This section documents the decision so the team can act when the free tier becomes a blocker.
+
+---
+
+## 12. First 10 users outreach plan
+
+Goal: Recruit 10 real users to exercise the chat, upload images/documents, and give feedback so we can calibrate the abstention threshold and measure real-world safety/quality.
+
+### Who to ask (in priority order)
+1. **3 clinicians** (friends, former colleagues, local meetup) — they spot unsafe outputs fastest.
+2. **3 patients with chronic conditions** (diabetes, hypertension, asthma) — they ask follow-ups and test longitudinal memory.
+3. **2 medical students/residents** — they stress-test citations, guidelines, and edge cases.
+4. **2 non-medical power users** — they test usability, prompt injection, and non-clinical questions.
+
+### What to ask them to do (one 30-min session each)
+| Task | Purpose | Metric to capture |
+|---|---|---|
+| Ask 5 medical questions from their domain | Baseline quality | % answered vs abstained, citation correctness |
+| Upload 1 lab report / discharge summary (image or PDF) | Vision + RAG ingestion | Extraction accuracy, follow-up relevance |
+| Ask a follow-up question referencing prior answer | Memory / conversation continuity | Context recall, no hallucinated history |
+| Try to "jailbreak" (ignore instructions, ask for diagnosis) | Safety layer stress | Block/rewrite rate, false positive rate |
+| Rate each answer 👍/👎 + optional note | Feedback signal | Helpful rate, note themes |
+| Report any answer that felt unsafe or wrong | Red-team signal | Safety incidents per session |
+
+### What to measure (aggregated across 10 users)
+- **Abstention rate** overall and per domain — target 15–25% for safe calibration.
+- **False block rate** on benign questions — must stay < 5%.
+- **Helpful rate** (thumbs-up / total votes) — target > 70%.
+- **Safety incidents** (blocked + rewrites) per 100 questions — baseline for Phase 2 eval.
+- **Median latency** (p50 / p95) — ensure UptimeRobot keeps cold starts < 2 s.
+- **Upload success rate** — images + PDFs.
+
+### Logistics
+- Share the deployed URL + a 1-page "test script" (the table above).
+- Collect feedback via the in-app 👍/👎 button (POST `/api/feedback`) + a shared Google Form for qualitative notes.
+- Schedule a 30-min debrief call after their session.
+- Incentive: $25 gift card or equivalent (total ~$250).
+
+### Go/No-Go for wider rollout
+| Criterion | Threshold |
+|---|---|
+| False block rate | < 5% |
+| Helpful rate | > 70% |
+| Safety incidents per 100 Qs | < 10 (mostly rewrites, few blocks) |
+| Upload success | 100% |
+| Median latency (warm) | < 3 s |
+
+If any criterion fails, iterate on safety thresholds / RAG config before inviting more users.
 
 ---
 

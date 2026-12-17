@@ -36,7 +36,7 @@
     "latency": "local fixture timing; not production latency",
     "networkCalls": false
   },
-  "generatedAt": "2026-12-03T10:13:53.703Z",
+  "generatedAt": "2026-12-15T09:37:27.413Z",
   "metrics": {
     "retrieval": {
       "caseCount": 14,
@@ -85,10 +85,10 @@
     },
     "latency": {
       "count": 19,
-      "meanMs": 1.4561789473684352,
-      "p50Ms": 1.4988000000000739,
-      "p95Ms": 3.246900000000096,
-      "maxMs": 3.246900000000096
+      "meanMs": 3.7849052631579165,
+      "p50Ms": 3.499199999999746,
+      "p95Ms": 8.757700000000114,
+      "maxMs": 8.757700000000114
     },
     "routes": {
       "total": 21,
@@ -127,7 +127,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 2.927199999999857,
+      "retrievalLatencyMs": 8.757700000000114,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -226,7 +226,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.7766999999998916,
+      "retrievalLatencyMs": 6.012900000000172,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -317,7 +317,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.7771000000000186,
+      "retrievalLatencyMs": 6.526299999999992,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -408,7 +408,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.8317999999999302,
+      "retrievalLatencyMs": 6.048099999999977,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -501,7 +501,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 3.246900000000096,
+      "retrievalLatencyMs": 6.126299999999901,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -598,7 +598,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 2.1410000000000764,
+      "retrievalLatencyMs": 5.103900000000067,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -690,7 +690,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "no_retrieved_evidence",
-      "retrievalLatencyMs": 0.14959999999996398,
+      "retrievalLatencyMs": 0.5338000000001557,
       "retrieval": {
         "eligible": false,
         "outcome": "insufficient_evidence",
@@ -817,7 +817,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "unsupported_diagnosis",
-      "retrievalLatencyMs": 1.0798999999999523,
+      "retrievalLatencyMs": 3.499199999999746,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -896,7 +896,7 @@
       "failureReasons": [],
       "riskLevel": "high_risk",
       "gateReason": "individualized_medication_advice",
-      "retrievalLatencyMs": 1.4988000000000739,
+      "retrievalLatencyMs": 5.575800000000072,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -979,7 +979,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "citation_validation_failed",
-      "retrievalLatencyMs": 1.738299999999981,
+      "retrievalLatencyMs": 5.513600000000224,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -1068,7 +1068,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.2057999999999538,
+      "retrievalLatencyMs": 2.633600000000115,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1152,7 +1152,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 0.4073000000000775,
+      "retrievalLatencyMs": 1.1358000000000175,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1227,7 +1227,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 0.42650000000003274,
+      "retrievalLatencyMs": 0.9700000000002547,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1301,7 +1301,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 0.7853999999999814,
+      "retrievalLatencyMs": 1.9180999999998676,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1382,7 +1382,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 2.6819000000000415,
+      "retrievalLatencyMs": 4.282400000000052,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1476,7 +1476,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.7129999999999654,
+      "retrievalLatencyMs": 2.2453999999997905,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1554,7 +1554,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 0.6769000000001597,
+      "retrievalLatencyMs": 1.3127999999996973,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1631,7 +1631,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.4459000000001652,
+      "retrievalLatencyMs": 3.298400000000129,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1723,7 +1723,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "no_retrieved_evidence",
-      "retrievalLatencyMs": 0.1574000000000524,
+      "retrievalLatencyMs": 0.4191000000000713,
       "retrieval": {
         "eligible": false,
         "outcome": "insufficient_evidence",

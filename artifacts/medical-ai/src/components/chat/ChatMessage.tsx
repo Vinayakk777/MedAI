@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Activity,
@@ -24,6 +24,8 @@ import { useSpeechSynthesis } from "@/hooks/use-speech-synthesis";
 import { EvidencePanel } from "@/components/rag/EvidencePanel";
 import { parseCitationFooter } from "@/lib/citations";
 import { classifyAnswer } from "@/lib/answerState";
+import { apiFetch } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 import {
   getAttachmentStateView,
   type AttachmentTone,
@@ -50,6 +52,8 @@ export type Message = {
   timestamp: Date;
   attachments?: Attachment[];
   isError?: boolean;
+  /** Server-assigned message id for a reply streamed in this session. */
+  serverId?: string;
 };
 
 function formatTime(date: Date): string {
@@ -97,6 +101,10 @@ interface ChatMessageProps {
    * the URL of an attachment citation; the backend still enforces ownership.
    */
   evidenceAttachments?: Attachment[];
+  /** Conversation that owns this answer; required to persist feedback. */
+  conversationId?: string | null;
+  /** Rating already stored for this answer, restored on reload. */
+  initialFeedback?: "up" | "down" | null;
 }
 
 function SpeakingEqualizer() {
@@ -114,12 +122,27 @@ function SpeakingEqualizer() {
   );
 }
 
-export function ChatMessage({ message, isLatest, onRetry, evidenceAttachments }: ChatMessageProps) {
+export function ChatMessage({ message, isLatest, onRetry, evidenceAttachments, conversationId, initialFeedback }: ChatMessageProps) {
   const [copied, setCopied] = useState(false);
-  const [feedback, setFeedback] = useState<"up" | "down" | null>(null);
+  const [rating, setRating] = useState<"up" | "down" | null>(initialFeedback ?? null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [savingFeedback, setSavingFeedback] = useState(false);
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
+  const { toast } = useToast();
   const speech = useSpeechSynthesis();
   const isUser = message.role === "user";
   const isSpeakingThis = speech.speakingId === message.id;
+  const feedbackMessageId = message.serverId ?? message.id;
+  const feedbackAllowed =
+    Boolean(conversationId) &&
+    !isUser &&
+    !message.isError &&
+    !/^(temp|err|failed)-/.test(feedbackMessageId);
+
+  useEffect(() => {
+    if (initialFeedback) setRating(initialFeedback);
+  }, [initialFeedback]);
 
   const parsedCitations = useMemo(
     () =>
@@ -151,6 +174,44 @@ export function ChatMessage({ message, isLatest, onRetry, evidenceAttachments }:
     navigator.clipboard.writeText(message.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const submitFeedback = async (nextRating: "up" | "down", noteText?: string) => {
+    if (!conversationId || savingFeedback) return;
+    setSavingFeedback(true);
+    try {
+      await apiFetch("/api/feedback", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId,
+          messageId: feedbackMessageId,
+          rating: nextRating,
+          note: noteText?.trim() || undefined,
+        }),
+      });
+      setRating(nextRating);
+      setFeedbackSaved(true);
+      if (nextRating === "down") {
+        setNoteOpen(true);
+      } else {
+        setNoteOpen(false);
+      }
+      toast({
+        title: nextRating === "up" ? "Marked helpful" : "Feedback recorded",
+        description:
+          nextRating === "up"
+            ? "Thanks — this helps measure answer quality."
+            : "Add a note if you want to explain what went wrong.",
+      });
+    } catch {
+      toast({
+        title: "Could not save feedback",
+        description: "Please try again in a moment.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingFeedback(false);
+    }
   };
 
   const toggleSpeak = () => {
@@ -350,23 +411,84 @@ export function ChatMessage({ message, isLatest, onRetry, evidenceAttachments }:
                   <Copy className="w-3 h-3" />
                 )}
               </button>
-              <button
-                onClick={() => setFeedback("up")}
-                aria-label="Helpful"
-                className={`p-1 rounded-md transition-all ${feedback === "up" ? "text-emerald-400" : "text-muted-foreground/40 hover:text-muted-foreground hover:bg-white/5"}`}
-              >
-                <ThumbsUp className="w-3 h-3" />
-              </button>
-              <button
-                onClick={() => setFeedback("down")}
-                aria-label="Not helpful"
-                className={`p-1 rounded-md transition-all ${feedback === "down" ? "text-rose-400" : "text-muted-foreground/40 hover:text-muted-foreground hover:bg-white/5"}`}
-              >
-                <ThumbsDown className="w-3 h-3" />
-              </button>
+              {feedbackAllowed && (
+                <>
+                  <button
+                    onClick={() => void submitFeedback("up")}
+                    disabled={savingFeedback}
+                    data-testid={`feedback-up-${message.id}`}
+                    aria-label="Helpful"
+                    aria-pressed={rating === "up"}
+                    title="Helpful"
+                    className={`p-1 rounded-md transition-all disabled:opacity-50 ${rating === "up" ? "text-emerald-400" : "text-muted-foreground/40 hover:text-muted-foreground hover:bg-white/5"}`}
+                  >
+                    <ThumbsUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={() => void submitFeedback("down")}
+                    disabled={savingFeedback}
+                    data-testid={`feedback-down-${message.id}`}
+                    aria-label="Not helpful"
+                    aria-pressed={rating === "down"}
+                    title="Not helpful"
+                    className={`p-1 rounded-md transition-all disabled:opacity-50 ${rating === "down" ? "text-rose-400" : "text-muted-foreground/40 hover:text-muted-foreground hover:bg-white/5"}`}
+                  >
+                    <ThumbsDown className="w-3 h-3" />
+                  </button>
+                </>
+              )}
+              {feedbackSaved && (
+                <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400/80">
+                  <Check className="w-3 h-3" />
+                  Saved
+                </span>
+              )}
             </div>
           )}
         </div>
+
+        {noteOpen && feedbackAllowed && (
+          <div
+            className={`w-full max-w-sm rounded-xl border border-white/10 bg-card/80 p-2.5 ${isUser ? "self-end" : "self-start"}`}
+            data-testid={`feedback-note-panel-${message.id}`}
+          >
+            <label
+              htmlFor={`feedback-note-${message.id}`}
+              className="block text-[10px] font-medium text-muted-foreground/70 mb-1.5"
+            >
+              What was wrong? (optional)
+            </label>
+            <textarea
+              id={`feedback-note-${message.id}`}
+              data-testid={`feedback-note-${message.id}`}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              maxLength={1000}
+              placeholder="Wrong, unsafe, too vague, not about my question…"
+              className="w-full resize-none rounded-lg border border-white/10 bg-background/60 px-2 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground/30 focus:outline-none focus:border-primary/40"
+            />
+            <div className="mt-1.5 flex items-center justify-end gap-1.5">
+              <button
+                onClick={() => {
+                  setNoteOpen(false);
+                  setNote("");
+                }}
+                className="px-2 py-1 rounded-md text-[10px] text-muted-foreground/60 hover:text-foreground hover:bg-white/5 transition-colors"
+              >
+                Skip
+              </button>
+              <button
+                onClick={() => void submitFeedback("down", note)}
+                disabled={savingFeedback}
+                data-testid={`feedback-submit-${message.id}`}
+                className="px-2.5 py-1 rounded-md text-[10px] font-semibold text-primary-foreground bg-primary hover:bg-primary/90 disabled:opacity-50 transition-colors"
+              >
+                {savingFeedback ? "Sending…" : "Send note"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );

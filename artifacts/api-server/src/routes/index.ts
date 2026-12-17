@@ -18,6 +18,8 @@ import clinicianRouter from "./clinician";
 import medicalDocumentsRouter from "./medical-documents";
 import voiceRouter from "./voice";
 import imagesRouter from "./images";
+import feedbackRouter from "./feedback";
+import productInsightsRouter from "./product-insights";
 
 const router: IRouter = Router();
 
@@ -40,5 +42,7 @@ router.use(clinicianRouter);
 router.use(medicalDocumentsRouter);
 router.use(voiceRouter);
 router.use(imagesRouter);
+router.use(feedbackRouter);
+router.use(productInsightsRouter);
 
 export default router;

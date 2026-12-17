@@ -84,6 +84,7 @@ Then start the API only.
 | `NODE_VERSION` | `22` |
 | `DATABASE_URL` | your Neon **pooled** connection string (`?sslmode=require` → use `verify-full` or the Neon-issued URL) |
 | `GROQ_API_KEY` | your Groq key |
+| `GOOGLE_AI_API_KEY` | your free Google AI Studio key — required for hybrid keyword + pgvector RAG and ingestion |
 | `KINDE_DOMAIN` | your Kinde domain, e.g. `https://yourbusiness.kinde.com` |
 | `KINDE_CLIENT_ID` | *(recommended)* the same client id; enables the cross-app `azp` check |
 | `KINDE_AUDIENCE` | *(optional)* API audience if you created and bound one in Kinde |
@@ -98,7 +99,7 @@ Then start the API only.
 | `USAGE_HASH_SALT` | *(recommended)* long random string; salts the pseudonymous usage hashes. Changing it resets usage counts. |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
-> **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable and answers arrive without sources (the rest of the app works). Google's 768-dim vectors are zero-padded to the 1536-wide pgvector column, so citations work without an OpenAI key.
+> **Important:** For full **hybrid RAG** (keyword full-text + pgvector vector search), set `GOOGLE_AI_API_KEY` (free from [Google AI Studio](https://aistudio.google.com/apikey)) or `OPENAI_API_KEY`. Google's `gemini-embedding-001` returns normalized 1536-dim vectors matching the pgvector column. If neither key is set, retrieval degrades to keyword-only so answers still cite sources, but ingestion and admin embedding endpoints fail until a key is configured. Check live mode with `GET /api/version` (`retrieval` / `embeddingProvider`). After adding or changing providers, verify the embedding key via `GET /api/rag-admin/embedding-check`, then run `POST /api/rag-admin/refresh-embeddings` once if existing chunks were indexed with a different embedding provider/model.
 
 > **Important:** The Kinde client id is embedded in the frontend bundle, so it is public by design. This SPA app does not use a Kinde client secret; never put one in the frontend. The backend verifies access tokens against Kinde's public JWKS, so no secret is required there either.
 
@@ -307,6 +308,7 @@ If any criterion fails, iterate on safety thresholds / RAG config before invitin
 3. Render prompts for the `sync: false` values from `render.yaml`:
    - `DATABASE_URL` (Neon pooled URL)
    - `GROQ_API_KEY`
+   - `GOOGLE_AI_API_KEY` (free key enabling hybrid keyword + vector RAG)
    - `KINDE_DOMAIN`, `KINDE_CLIENT_ID`
    - `VITE_KINDE_DOMAIN`, `VITE_KINDE_CLIENT_ID`
    
@@ -315,5 +317,5 @@ If any criterion fails, iterate on safety thresholds / RAG config before invitin
 5. **Keep-alive**: `.github/workflows/keepalive.yml` pings `https://medai26.onrender.com` by default. Either rename the service to match, or set a repository variable `APP_URL` (Settings -> Secrets and variables -> Actions -> Variables) to your new service URL. Keep only one free instance warm — two always-awake free services exceed Render's 750 instance-hours/month.
 6. **Verify**:
    - `GET https://<new-service>.onrender.com/api/healthz` -> `{"status":"ok"}`
-   - `GET https://<new-service>.onrender.com/api/version` -> shows the deployed commit
+   - `GET https://<new-service>.onrender.com/api/version` -> shows the deployed commit and `retrieval: "hybrid"` with `embeddingProvider: "google"` (or `"openai"`) when the embedding key is configured
    - Homepage loads and signing in redirects back to `/auth/callback`.

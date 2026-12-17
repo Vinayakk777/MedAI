@@ -166,7 +166,7 @@ Browser (React SPA served by Express)
 | JSON / analysis engines | `openai/gpt-oss-20b` (with `reasoning_effort: low`) |
 | Image / vision | `qwen/qwen3.8-27b` |
 
-Embeddings for RAG resolve in this order: `OPENAI_API_KEY` → `text-embedding-3-small` (1536 dims); otherwise `GOOGLE_AI_API_KEY` → `gemini-embedding-001` (1536 dims, L2-normalized). With neither key configured, RAG fails closed instead of silently degrading.
+Embeddings for RAG resolve in this order: `OPENAI_API_KEY` → `text-embedding-3-small` (1536 dims); otherwise `GOOGLE_AI_API_KEY` → `gemini-embedding-001` (1536 dims, L2-normalized). With either key set, retrieval runs in full **hybrid mode** (pgvector semantic + PostgreSQL full-text, fused by weighted scoring). With neither key configured, retrieval degrades to **keyword-only** search so citations still work, while ingestion and admin embedding endpoints return a clear configuration error. `GET /api/version` reports `retrieval: "hybrid"` or `"keyword-only"` and the active `embeddingProvider`.
 
 ---
 
@@ -260,8 +260,8 @@ cd artifacts/api-server && pnpm start
 | `BASE_PATH` | ⬜ | URL base path (default `/`) |
 | `NODE_ENV` | ⬜ | `development` / `production` |
 | `DEV_AUTH_USER_ID` | ⬜ | **Dev-only** auth bypass (never set in production; guarded by `NODE_ENV !== "production"`) |
-| `OPENAI_API_KEY` | ⬜ | Optional embeddings provider (`text-embedding-3-small`) |
-| `GOOGLE_AI_API_KEY` | ⬜ | Optional free embeddings provider (`gemini-embedding-001`) |
+| `OPENAI_API_KEY` | ⬜ | Optional LLM fallback + embeddings provider (`text-embedding-3-small`) |
+| `GOOGLE_AI_API_KEY` | ⬜ | Free embeddings provider (`gemini-embedding-001`); set to enable hybrid keyword + vector RAG |
 | `GOOGLE_HEALTH_*` / `GOOGLE_FIT_*` / `FITBIT_*` | ⬜ | Optional device-sync OAuth |
 | `CORS_ALLOWED_ORIGINS` | ⬜ | Comma-separated allowed CORS origins (loopback allowed in dev) |
 | `JSON_BODY_LIMIT` | ⬜ | JSON body limit (default `2mb`) |

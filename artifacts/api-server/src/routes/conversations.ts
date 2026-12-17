@@ -47,7 +47,13 @@ import {
   type ConsultationState,
 } from "../lib/orchestrator";
 import { SafetyFramework } from "../lib/safety/framework";
-import { classifyQueryRisk, buildHighRiskPrefix, buildInsufficientInfoResponse } from "../lib/safety/queryClassifier";
+import {
+  classifyQueryRisk,
+  classifyQueryScope,
+  buildHighRiskPrefix,
+  buildInsufficientInfoResponse,
+  OFF_TOPIC_REFUSAL_MESSAGE,
+} from "../lib/safety/queryClassifier";
 import {
   sanitizeUntrustedEvidence,
   wrapUntrustedEvidence,
@@ -92,6 +98,32 @@ const MAX_HISTORY_MESSAGES_FOR_MODEL = 12;
 // Attachments written before the PDF rollout used a flat directory with a bare
 // filename as the storage key.
 const LEGACY_CHAT_IMAGE_DIR = path.join(process.cwd(), "uploads", "chat-images");
+
+// The configured vision model accepts at most three images per request. The UI
+// allows up to six attachments, so any images beyond the first three are
+// described in a separate vision call and passed to the answer as text.
+const MAX_VISION_IMAGES_PER_REQUEST = 3;
+const EXTRA_IMAGE_ANALYSIS_SYSTEM_PROMPT = `You are inspecting additional images attached to a medical chat message.
+Transcribe all visible text, numbers, labels, units, and relevant visual details accurately. Do not diagnose or invent values. If an image is unreadable or not medical, say so plainly.`;
+const EXTRA_IMAGE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    observations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          imageIndex: { type: "integer" },
+          description: { type: "string" },
+        },
+        required: ["imageIndex", "description"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["observations"],
+  additionalProperties: false,
+};
 
 const SAFE_GENERATION_ERROR =
   "The assistant could not generate a response right now. Please try again or consult a healthcare professional.";
@@ -174,8 +206,10 @@ function resolveAttachmentFile(storageKey: string): string | null {
   return null;
 }
 
-function loadImageParts(attachments: ChatAttachment[]): VisionPart[] {
-  const parts: VisionPart[] = [];
+function loadImageEntries(
+  attachments: ChatAttachment[],
+): { attachment: ChatAttachment; part: VisionPart }[] {
+  const entries: { attachment: ChatAttachment; part: VisionPart }[] = [];
   for (const att of attachments) {
     if (att.kind === "pdf" || !att.mimeType.startsWith("image/")) continue;
     try {
@@ -183,15 +217,86 @@ function loadImageParts(attachments: ChatAttachment[]): VisionPart[] {
       if (!filePath) continue;
       const buf = fs.readFileSync(filePath);
       if (buf.length === 0) continue;
-      parts.push({
-        type: "image_url",
-        image_url: { url: `data:${att.mimeType};base64,${buf.toString("base64")}` },
+      entries.push({
+        attachment: att,
+        part: {
+          type: "image_url",
+          image_url: { url: `data:${att.mimeType};base64,${buf.toString("base64")}` },
+        },
       });
     } catch (err) {
       console.error("[conversations] failed to load image for prompt:", err);
     }
   }
-  return parts;
+  return entries;
+}
+
+/**
+ * Describes images beyond the vision model's per-request limit. Returns a
+ * prompt block with the observations, or null when none could be produced.
+ */
+async function describeAdditionalImages(
+  entries: { attachment: ChatAttachment; part: VisionPart }[],
+): Promise<string | null> {
+  if (entries.length === 0) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const content: VisionPart[] = [
+      {
+        type: "text",
+        text: `Describe the following ${entries.length} images in order. Use imageIndex ${entries
+          .map((_, index) => index + 1)
+          .join(", ")}.`,
+      },
+      ...entries.map((entry) => entry.part),
+    ];
+    const result = await withTimeout(
+      llm.generateStructured({
+        systemPrompt: EXTRA_IMAGE_ANALYSIS_SYSTEM_PROMPT,
+        messages: [{ role: "user", content }],
+        model: getModelConfig().visionModel,
+        schemaName: "extra_image_observations",
+        jsonSchema: EXTRA_IMAGE_JSON_SCHEMA,
+        mode: "json_object",
+        signal: controller.signal,
+      }),
+      30_000,
+      "extra_image_analysis",
+    );
+    const observations = (result.data as { observations?: unknown } | null)?.observations;
+    if (result.error || !Array.isArray(observations)) {
+      console.error(
+        "[conversations] additional image analysis failed:",
+        result.error ?? "invalid_payload",
+      );
+      return null;
+    }
+    const lines: string[] = [];
+    for (const observation of observations) {
+      if (!observation || typeof observation !== "object") continue;
+      const index = Number((observation as { imageIndex?: unknown }).imageIndex);
+      const description = (observation as { description?: unknown }).description;
+      if (
+        !Number.isInteger(index) ||
+        index < 1 ||
+        index > entries.length ||
+        typeof description !== "string" ||
+        !description.trim()
+      ) {
+        continue;
+      }
+      const entry = entries[index - 1];
+      lines.push(`Image ${index} (${entry.attachment.name}): ${description.trim()}`);
+    }
+    if (lines.length === 0) return null;
+    return `[The user attached more images than can be shown to the vision model directly. Observations from the remaining images:\n${lines.join("\n")}]`;
+  } catch (err) {
+    console.error("[conversations] additional image analysis threw:", err);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function toMessageAttachment(att: ChatAttachment): MessageAttachment {
@@ -602,6 +707,40 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       return;
     }
 
+    // Medical scope gate: deterministic refusal for non-medical requests.
+    // Runs after emergency/insufficient safety checks and never blocks messages
+    // that carry an attachment or refer to an uploaded document, since those
+    // are in scope even when the caption text is generic ("describe this").
+    const scopeClassification = content ? classifyQueryScope(content) : null;
+    const isDocumentScopedMessage = hasAttachments || evidencePdfs.length > 0;
+    if (scopeClassification?.shouldRefuse && !isDocumentScopedMessage) {
+      const refusalResponse =
+        scopeClassification.refusalMessage ?? OFF_TOPIC_REFUSAL_MESSAGE;
+
+      const [aiMessage] = await db
+        .insert(messagesTable)
+        .values({
+          conversationId: id,
+          role: "assistant",
+          content: refusalResponse,
+        })
+        .returning();
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+      res.write(`data: ${JSON.stringify({ content: refusalResponse })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, userMessage, aiMessage })}\n\n`);
+      res.end();
+
+      console.log(
+        `[conversations] off-topic short-circuit (${scopeClassification.reason ?? "out_of_scope"})`,
+      );
+      return;
+    }
+
     // ── Pipeline: Step 1 — Symptom Analysis ──
     if (content) {
       try {
@@ -644,7 +783,11 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     let ragCitations: CitationEvidence[] = [];
     let ragOutcome: "answered" | "insufficient_evidence" | undefined;
     let ragNoEvidenceMessage = "";
-    if (!isEmergency && content) {
+    if (
+      !isEmergency &&
+      content &&
+      scopeClassification?.scope !== "greeting"
+    ) {
       try {
         const ragEngine = getRagEngine();
 
@@ -803,6 +946,21 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       ragCitations = [...ragCitations, ...imageCitations];
     }
 
+    // The vision model only accepts three images per request. Load the images
+    // once, send the first three directly, and summarize any remainder through
+    // a separate vision call so up to six attachments still get analyzed.
+    const loadedImages = hasImages ? loadImageEntries(userAttachments) : [];
+    const primaryImages = loadedImages.slice(0, MAX_VISION_IMAGES_PER_REQUEST);
+    const additionalImages = loadedImages.slice(MAX_VISION_IMAGES_PER_REQUEST);
+    const additionalImageObservations =
+      additionalImages.length > 0
+        ? await describeAdditionalImages(additionalImages)
+        : null;
+    const additionalImagesNotice =
+      additionalImages.length > 0 && !additionalImageObservations
+        ? `\n\n[Note: ${additionalImages.length} additional attached image(s) could not be analyzed. Only the ${primaryImages.length} directly attached image(s) were examined; tell the user if the answer does not cover all attachments.]`
+        : "";
+
     const systemContent =
       highRiskPrefix +
       buildSystemPrompt(state) +
@@ -811,7 +969,8 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       (hasImages ? `\n\n${IMAGE_ANALYSIS_SYSTEM_PROMPT}` : "") +
       (recalledAttachmentsNotice ? `\n\n${recalledAttachmentsNotice}` : "") +
       (attachmentEvidence.evidenceBlock ? `\n\n${ATTACHMENT_EVIDENCE_INSTRUCTIONS}` : "") +
-      (unreadableAttachmentsNotice ? `\n\n${unreadableAttachmentsNotice}` : "");
+      (unreadableAttachmentsNotice ? `\n\n${unreadableAttachmentsNotice}` : "") +
+      additionalImagesNotice;
 
     // Open the SSE stream, but do not write any model output yet.
     res.setHeader("Content-Type", "text/event-stream");
@@ -845,7 +1004,10 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       const parts: VisionPart[] = [];
       const textForModel = content || (pdfAttachments.length > 0 ? effectiveQuestion : "");
       if (textForModel) parts.push({ type: "text", text: textForModel });
-      parts.push(...loadImageParts(userAttachments));
+      parts.push(...primaryImages.map((entry) => entry.part));
+      if (additionalImageObservations) {
+        parts.push({ type: "text", text: additionalImageObservations });
+      }
       userContent = parts.length > 0 ? parts : [{ type: "text", text: "[Image message]" }];
     } else {
       userContent = effectiveQuestion;

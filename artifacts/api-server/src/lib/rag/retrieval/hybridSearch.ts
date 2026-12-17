@@ -78,9 +78,9 @@ export interface HybridSearchParams {
  */
 export class HybridSearchEngine {
   private vectorStore: VectorStore;
-  private embedder: EmbeddingProvider;
+  private embedder: EmbeddingProvider | null;
 
-  constructor(vectorStore: VectorStore, embedder: EmbeddingProvider) {
+  constructor(vectorStore: VectorStore, embedder: EmbeddingProvider | null) {
     this.vectorStore = vectorStore;
     this.embedder = embedder;
   }
@@ -95,9 +95,12 @@ export class HybridSearchEngine {
     const minKeywordScore = params.minKeywordScore ?? 0;
 
     // Run both branches in parallel. `allSettled` ensures one failing branch
-    // cannot take down the other.
+    // cannot take down the other. Without an embedding provider the semantic
+    // branch is disabled (not failed): keyword retrieval still works.
     const [semanticOutcome, keywordOutcome] = await Promise.allSettled([
-      this.semanticSearch(params.query, candidateTopK, params.filters),
+      this.embedder
+        ? this.semanticSearch(params.query, candidateTopK, params.filters)
+        : Promise.resolve<BranchResult[]>([]),
       this.keywordSearch(params.query, candidateTopK, params.filters),
     ]);
 
@@ -145,7 +148,9 @@ export class HybridSearchEngine {
       }
       if (semanticHybrid.length === 0) {
         return finalizeRanks(
-          keywordHybrid.sort(compareKeyword).slice(0, topK),
+          normalizeKeywordOnlyScores(keywordHybrid)
+            .sort(compareKeyword)
+            .slice(0, topK),
         );
       }
 
@@ -164,7 +169,11 @@ export class HybridSearchEngine {
     // provider quota) silently became "no evidence". Keep the calibrated
     // keyword scores instead; they are already normalised to 0..1.
     if (semanticHybrid.length === 0) {
-      return finalizeRanks(keywordHybrid.sort(compareKeyword).slice(0, topK));
+      return finalizeRanks(
+        normalizeKeywordOnlyScores(keywordHybrid)
+          .sort(compareKeyword)
+          .slice(0, topK),
+      );
     }
 
     return this.fuseWeighted(semanticHybrid, keywordHybrid, {
@@ -203,15 +212,19 @@ export class HybridSearchEngine {
     }>;
   }> {
     const topK = Math.max(1, params.topK ?? 10);
+    const semanticEnabled = this.embedder !== null;
     const [semanticOutcome, keywordOutcome] = await Promise.allSettled([
-      this.semanticSearch(params.query, topK, params.filters),
+      semanticEnabled
+        ? this.semanticSearch(params.query, topK, params.filters)
+        : Promise.resolve<BranchResult[]>([]),
       this.keywordSearch(params.query, topK, params.filters),
     ]);
     const fused = await this.search(params).catch(() => []);
 
     return {
-      semantic:
-        semanticOutcome.status === "fulfilled"
+      semantic: !semanticEnabled
+        ? { status: "disabled", count: 0 }
+        : semanticOutcome.status === "fulfilled"
           ? { status: "ok", count: semanticOutcome.value.length }
           : {
               status: "error",
@@ -314,6 +327,7 @@ export class HybridSearchEngine {
     topK: number,
     filters?: VectorSearchQuery["filters"],
   ): Promise<BranchResult[]> {
+    if (!this.embedder) return [];
     const embedding = await this.embedder.generateEmbedding(query);
     const results = await this.vectorStore.search({
       embedding,
@@ -540,6 +554,35 @@ function toKeywordHybrid(
     combinedScore: score,
     keywordRank: rank,
   };
+}
+
+/**
+ * PostgreSQL `ts_rank` values for natural-language queries are typically small
+ * (around 0.01-0.2), not the 0..10 range the old `/10` mapping assumed. When
+ * keyword search is the only surviving branch, normalize relative to the best
+ * match so the strongest hit scores 1.0 and downstream re-ranking and the
+ * evidence abstention floor behave as they do for semantic results.
+ * Existing 0..1 calibrated scores (e.g. top rank 10 -> 1) are unchanged.
+ */
+function normalizeKeywordOnlyScores(
+  results: HybridSearchResult[],
+): HybridSearchResult[] {
+  let maxScore = 0;
+  for (const result of results) {
+    if (result.keywordScore > maxScore) maxScore = result.keywordScore;
+  }
+  if (!(maxScore > 0) || maxScore === 1) return results;
+  return results.map((result) => {
+    const normalized = Math.max(
+      0,
+      Math.min(result.keywordScore / maxScore, 1),
+    );
+    return {
+      ...result,
+      keywordScore: normalized,
+      combinedScore: normalized,
+    };
+  });
 }
 
 function compareSemantic(a: HybridSearchResult, b: HybridSearchResult): number {

@@ -3,6 +3,9 @@ import {
   buildHighRiskPrefix,
   buildInsufficientInfoResponse,
   classifyQueryRisk,
+  classifyQueryScope,
+  isMedicalQuery,
+  OFF_TOPIC_REFUSAL_MESSAGE,
 } from "../../src/lib/safety/queryClassifier";
 
 describe("classifyQueryRisk", () => {
@@ -70,6 +73,87 @@ describe("classifyQueryRisk", () => {
     const result = classifyQueryRisk("Could a headache be a sign of a stroke?");
     expect(result.riskLevel).toBe("emergency");
     expect(result.shouldShortCircuit).toBe(true);
+  });
+});
+
+describe("classifyQueryScope", () => {
+  it("refuses clearly non-medical questions with the required phrase", () => {
+    for (const query of [
+      "Who won the football match yesterday?",
+      "What is the capital of France?",
+      "Write me a Python script to sort a list.",
+      "Tell me a joke about airplanes.",
+      "Who won the test cricket match?",
+      "Write a Python test for this function.",
+      "What does the latest stock market report say?",
+      "How do I fix my operating system?",
+      "What is the economic growth rate this year?",
+      "Tell me about Labrador dogs.",
+      "How do I recover deleted files?",
+      "How can I prevent data loss?",
+      "What is the best tablet for drawing?",
+      "Please be patient with me.",
+      "What is mental math?",
+      "Who is the head of state?",
+      "How do I withdraw cash from an ATM?",
+      "What is std::vector in C++?",
+    ]) {
+      const result = classifyQueryScope(query);
+      expect(result.scope).toBe("off_topic");
+      expect(result.shouldRefuse).toBe(true);
+      expect(result.refusalMessage).toBe(OFF_TOPIC_REFUSAL_MESSAGE);
+      expect(result.refusalMessage).toContain("I can't help you with that");
+    }
+  });
+
+  it("allows medical, symptom, medication, and diet questions", () => {
+    for (const query of [
+      "What is a normal resting heart rate?",
+      "I have had a headache for two days",
+      "What is the correct dosage of ibuprofen for an adult?",
+      "How much water should I drink each day?",
+      "Which foods should I eat to lower blood pressure?",
+      "Explain these lab results.",
+      "Does this report show anaemia?",
+      "I have a runny nose and keep sneezing.",
+      "What is a common cold?",
+      "I think I have a UTI.",
+      "How can I relieve joint stiffness?",
+      "What are the symptoms of arthritis?",
+      "Should I take this tablet with food?",
+      "I have a toothache.",
+      "What should I eat to lose weight?",
+      "How can I prevent malaria?",
+    ]) {
+      const result = classifyQueryScope(query);
+      expect(result.scope, query).toBe("medical");
+      expect(result.inScope, query).toBe(true);
+      expect(result.shouldRefuse, query).toBe(false);
+      expect(isMedicalQuery(query), query).toBe(true);
+    }
+  });
+
+  it("does not refuse greetings or capability questions", () => {
+    for (const query of [
+      "hello",
+      "Hi there!",
+      "Hello, how are you?",
+      "thanks",
+      "thanks for your help",
+      "ok thanks",
+      "what can you do?",
+      "who are you?",
+    ]) {
+      const result = classifyQueryScope(query);
+      expect(result.scope, query).toBe("greeting");
+      expect(result.shouldRefuse, query).toBe(false);
+    }
+  });
+
+  it("treats empty or whitespace input as in scope", () => {
+    const result = classifyQueryScope("   ");
+    expect(result.scope).toBe("medical");
+    expect(result.shouldRefuse).toBe(false);
   });
 });
 

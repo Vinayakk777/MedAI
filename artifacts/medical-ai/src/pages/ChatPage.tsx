@@ -198,6 +198,17 @@ export default function ChatPage() {
   // multiple conversations before isTyping's async state update lands.
   const sendingRef = useRef(false);
 
+  // A brand-new conversation is driven entirely by the optimistic stream
+  // state until the user navigates away. Fetching it right after creation
+  // returns an empty message list while generation is still running, and
+  // syncing that empty response would wipe the optimistic user message and
+  // the streamed answer (the new chat would look untouched). Skip the detail
+  // query for this conversation and let the server load it on a later visit.
+  const locallyManagedConvRef = useRef<string | null>(null);
+  // Tracks the conversation currently on screen so an in-flight stream cannot
+  // write its messages into a different conversation after the user navigates.
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+
   // ---------- queries ----------
 
   const { data: conversations = [], isLoading: convsLoading } = useQuery<ServerConversation[]>({
@@ -205,19 +216,26 @@ export default function ChatPage() {
     queryFn: () => apiFetch("/api/conversations"),
   });
 
+  const isLocallyManagedConv =
+    !!activeConvId && locallyManagedConvRef.current === activeConvId;
+
   const { data: convData, isLoading: msgsLoading } = useQuery<
     ServerConversation & { messages: ServerMessage[] }
   >({
     queryKey: ["conversation", activeConvId],
     queryFn: () => apiFetch(`/api/conversations/${activeConvId}`),
-    enabled: !!activeConvId,
+    enabled: !!activeConvId && !isLocallyManagedConv,
   });
 
   useEffect(() => {
-    if (convData?.messages) {
+    if (!activeConvId || !convData) return;
+    // Ignore a stale response from the previously selected conversation.
+    if (convData.id !== activeConvId) return;
+    if (locallyManagedConvRef.current === activeConvId) return;
+    if (convData.messages) {
       setMessages(convData.messages.map(toClientMsg));
     }
-  }, [convData]);
+  }, [convData, activeConvId]);
 
   // ---------- mutations ----------
 
@@ -248,6 +266,7 @@ export default function ChatPage() {
     onError: (_err, id, ctx) => {
       if (ctx?.prev) queryClient.setQueryData(["conversations"], ctx.prev);
       if (activeConvId === id) {
+        activeConvIdRef.current = null;
         setActiveConvId(null);
         setMessages([]);
       }
@@ -255,6 +274,7 @@ export default function ChatPage() {
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
       if (activeConvId === id) {
+        activeConvIdRef.current = null;
         setActiveConvId(null);
         setMessages([]);
       }
@@ -361,6 +381,8 @@ export default function ChatPage() {
         try {
           const conv = await createConv.mutateAsync("New Conversation");
           convId = conv.id;
+          locallyManagedConvRef.current = convId;
+          activeConvIdRef.current = convId;
           setActiveConvId(convId);
         } catch {
           sendingRef.current = false;
@@ -424,36 +446,40 @@ export default function ChatPage() {
 
       // If a previous attempt failed, reuse its user message instead of adding a duplicate.
       const reuseUserMessageId = failedUserMessageIdRef.current;
+      const isCurrentConversation = () => activeConvIdRef.current === convId;
 
-      setMessages((prev) => {
-        if (reuseUserMessageId) {
+      if (isCurrentConversation()) {
+        setMessages((prev) => {
+          if (reuseUserMessageId) {
+            return [
+              ...prev.filter((m) => m.id !== reuseUserMessageId && !m.isError),
+              {
+                id: reuseUserMessageId,
+                role: "user" as const,
+                content: trimmed,
+                timestamp: new Date(),
+                attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
+              },
+            ];
+          }
           return [
-            ...prev.filter((m) => m.id !== reuseUserMessageId && !m.isError),
+            ...prev,
             {
-              id: reuseUserMessageId,
+              id: tempUserId,
               role: "user" as const,
               content: trimmed,
               timestamp: new Date(),
               attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
             },
           ];
-        }
-        return [
-          ...prev,
-          {
-            id: tempUserId,
-            role: "user" as const,
-            content: trimmed,
-            timestamp: new Date(),
-            attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
-          },
-        ];
-      });
-      failedUserMessageIdRef.current = null;
-      setInput("");
-      setIsTyping(true);
-
-      retryPayloadRef.current = { text: trimmed, attachments: serverAttachments };
+        });
+        failedUserMessageIdRef.current = null;
+        setInput("");
+        setIsTyping(true);
+        retryPayloadRef.current = { text: trimmed, attachments: serverAttachments };
+      } else {
+        failedUserMessageIdRef.current = null;
+      }
 
       try {
         const res = await apiStreamFetch(`/api/conversations/${convId}/messages`, {
@@ -493,17 +519,19 @@ export default function ChatPage() {
 
             if (parsed.content !== undefined) {
               aiContent += parsed.content;
-              if (!hasStartedStreaming) {
-                hasStartedStreaming = true;
-                setIsTyping(false);
-                setMessages((prev) => [
-                  ...prev,
-                  { id: tempAiId, role: "ai" as const, content: aiContent, timestamp: new Date() },
-                ]);
-              } else {
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === tempAiId ? { ...m, content: aiContent } : m)),
-                );
+              if (isCurrentConversation()) {
+                if (!hasStartedStreaming) {
+                  hasStartedStreaming = true;
+                  setIsTyping(false);
+                  setMessages((prev) => [
+                    ...prev,
+                    { id: tempAiId, role: "ai" as const, content: aiContent, timestamp: new Date() },
+                  ]);
+                } else {
+                  setMessages((prev) =>
+                    prev.map((m) => (m.id === tempAiId ? { ...m, content: aiContent } : m)),
+                  );
+                }
               }
             }
 
@@ -523,80 +551,107 @@ export default function ChatPage() {
           // Update in place (stable keys) so AnimatePresence doesn't exit/enter
           // animate the freshly-streamed message — otherwise the text flickers
           // out and back in (the "glitch") on every completed reply.
-          setMessages((prev) =>
-            prev
-              .filter((m) => m.id !== reuseUserMessageId)
-              .map((m) => {
-                if (m.id === tempUserId) {
-                  const um = toClientMsg(donePayload!.userMessage);
-                  const mergedAttachments = um.attachments?.map((att) => {
-                    const existing = m.attachments?.find(
-                      (previous) => previous.id === att.id,
-                    );
+          if (isCurrentConversation()) {
+            setMessages((prev) =>
+              prev
+                .filter((m) => m.id !== reuseUserMessageId)
+                .map((m) => {
+                  if (m.id === tempUserId) {
+                    const um = toClientMsg(donePayload!.userMessage);
+                    const mergedAttachments = um.attachments?.map((att) => {
+                      const existing = m.attachments?.find(
+                        (previous) => previous.id === att.id,
+                      );
+                      return {
+                        ...att,
+                        extractionStatus:
+                          att.extractionStatus ?? existing?.extractionStatus,
+                      };
+                    });
                     return {
-                      ...att,
-                      extractionStatus:
-                        att.extractionStatus ?? existing?.extractionStatus,
+                      ...m,
+                      content: um.content,
+                      attachments: mergedAttachments ?? m.attachments,
+                      timestamp: um.timestamp,
                     };
-                  });
-                  return {
-                    ...m,
-                    content: um.content,
-                    attachments: mergedAttachments ?? m.attachments,
-                    timestamp: um.timestamp,
-                  };
-                }
-                if (m.id === tempAiId) {
-                  const am = toClientMsg(donePayload!.aiMessage);
-                  return { ...m, content: am.content };
-                }
-                return m;
-              }),
+                  }
+                  if (m.id === tempAiId) {
+                    const am = toClientMsg(donePayload!.aiMessage);
+                    return { ...m, content: am.content };
+                  }
+                  return m;
+                }),
+            );
+            retryPayloadRef.current = null;
+          }
+
+          // Keep the detail cache in sync with what was just streamed so
+          // switching away and back (within staleTime) shows the messages
+          // instead of the empty snapshot fetched around creation.
+          queryClient.setQueryData(
+            ["conversation", convId],
+            (previous: (ServerConversation & { messages: ServerMessage[] }) | undefined) => {
+              const previousMessages = previous?.messages ?? [];
+              const nextMessages = previousMessages
+                .filter(
+                  (m) =>
+                    m.id !== donePayload!.userMessage.id &&
+                    m.id !== donePayload!.aiMessage.id,
+                )
+                .concat([donePayload!.userMessage, donePayload!.aiMessage]);
+              return {
+                ...(previous ?? { id: convId, title: "New Conversation" }),
+                messages: nextMessages,
+              };
+            },
           );
-          retryPayloadRef.current = null;
         }
-        setIsTyping(false);
+        if (isCurrentConversation()) {
+          setIsTyping(false);
+        }
         queryClient.invalidateQueries({ queryKey: ["conversations"] });
       } catch (err) {
-        const userMsgId = `failed-user-${Date.now()}`;
-        const errorCode = (err as { code?: string } | null)?.code;
-        const friendlyMessage =
-          errorCode === "provider_busy" || errorCode === "provider_timeout"
-            ? AI_BUSY_MESSAGE
-            : AI_ERROR_MESSAGE;
-        failedUserMessageIdRef.current = userMsgId;
-        setMessages((prev) => [
-          ...prev.filter(
-            (m) =>
-              m.id !== tempUserId &&
-              m.id !== tempAiId &&
-              m.id !== reuseUserMessageId &&
-              !m.isError,
-          ),
-          {
-            id: userMsgId,
-            role: "user" as const,
-            content: trimmed,
-            timestamp: new Date(),
-            attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
-          },
-          {
-            id: `err-${Date.now()}`,
-            role: "ai" as const,
-            content: friendlyMessage,
-            timestamp: new Date(),
-            isError: true,
-          },
-        ]);
-        setIsTyping(false);
-        toast({
-          title: errorCode === "provider_busy" ? "Assistant is busy" : "Something went wrong",
-          description:
+        if (isCurrentConversation()) {
+          const userMsgId = `failed-user-${Date.now()}`;
+          const errorCode = (err as { code?: string } | null)?.code;
+          const friendlyMessage =
             errorCode === "provider_busy" || errorCode === "provider_timeout"
-              ? "Free-tier capacity was reached. Wait a minute and retry."
-              : "Your message couldn't be sent. You can retry.",
-          variant: "destructive",
-        });
+              ? AI_BUSY_MESSAGE
+              : AI_ERROR_MESSAGE;
+          failedUserMessageIdRef.current = userMsgId;
+          setMessages((prev) => [
+            ...prev.filter(
+              (m) =>
+                m.id !== tempUserId &&
+                m.id !== tempAiId &&
+                m.id !== reuseUserMessageId &&
+                !m.isError,
+            ),
+            {
+              id: userMsgId,
+              role: "user" as const,
+              content: trimmed,
+              timestamp: new Date(),
+              attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
+            },
+            {
+              id: `err-${Date.now()}`,
+              role: "ai" as const,
+              content: friendlyMessage,
+              timestamp: new Date(),
+              isError: true,
+            },
+          ]);
+          setIsTyping(false);
+          toast({
+            title: errorCode === "provider_busy" ? "Assistant is busy" : "Something went wrong",
+            description:
+              errorCode === "provider_busy" || errorCode === "provider_timeout"
+                ? "Free-tier capacity was reached. Wait a minute and retry."
+                : "Your message couldn't be sent. You can retry.",
+            variant: "destructive",
+          });
+        }
       } finally {
         sendingRef.current = false;
       }
@@ -611,6 +666,8 @@ export default function ChatPage() {
   }, [sendMessage]);
 
   const handleNewChat = useCallback(() => {
+    locallyManagedConvRef.current = null;
+    activeConvIdRef.current = null;
     setActiveConvId(null);
     setMessages([]);
     setInput("");
@@ -628,8 +685,11 @@ export default function ChatPage() {
   const handleSelect = useCallback(
     (id: string) => {
       if (id === activeConvId) return;
+      locallyManagedConvRef.current = null;
+      activeConvIdRef.current = id;
       setActiveConvId(id);
       setMessages([]);
+      setIsTyping(false);
       setUploadError(null);
       failedUserMessageIdRef.current = null;
       retryPayloadRef.current = null;

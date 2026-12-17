@@ -1,0 +1,66 @@
+# Render Blueprint — deploys MediBot-Core as a single free Web Service.
+#
+# The Express API serves the statically-built React SPA from
+# artifacts/medical-ai/dist/public, so only one service is needed.
+#
+# To deploy a NEW instance:
+#   1. Push this file to the repo branch Render watches (main).
+#   2. Render Dashboard -> New -> Blueprint -> pick the MedAI repo.
+#   3. Fill in the prompted secret values (sync: false below), then Apply.
+#
+# Service name controls the URL: https://<name>.onrender.com
+# Change `name:` before creating the Blueprint if you want a different URL.
+services:
+  - type: web
+    name: medai26
+    runtime: node
+    plan: free
+    region: ohio
+    branch: main
+    autoDeploy: true
+    buildCommand: npx --yes pnpm@11.17.0 install --frozen-lockfile && npx --yes pnpm@11.17.0 run build
+    startCommand: node artifacts/api-server/dist/index.mjs
+    healthCheckPath: /api/healthz
+    envVars:
+      # Build + runtime basics. `PORT` and `BASE_PATH` are required by
+      # artifacts/medical-ai/vite.config.ts at build time.
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: BASE_PATH
+        value: /
+      # Apply the idempotent schema catch-up at boot so new tables
+      # (answer_feedback, usage_daily, ...) exist on an existing database.
+      - key: RUN_SCHEMA_CATCHUP
+        value: "1"
+      # Random salt for pseudonymous usage hashes (generated once by Render).
+      - key: USAGE_HASH_SALT
+        generateValue: true
+
+      # --- Secrets prompted for in the Render UI (never stored in git) ---
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # Backend token verification (public JWKS; no client secret needed).
+      - key: KINDE_DOMAIN
+        sync: false
+      - key: KINDE_CLIENT_ID
+        sync: false
+      # Frontend bundle (embedded by Vite at build time).
+      - key: VITE_KINDE_DOMAIN
+        sync: false
+      - key: VITE_KINDE_CLIENT_ID
+        sync: false
+
+      # Optional variables (add manually in Render -> Environment if needed):
+      #   OPENAI_API_KEY, GOOGLE_AI_API_KEY   fallback LLM / embeddings
+      #   KINDE_AUDIENCE, VITE_KINDE_AUDIENCE  only if you created a Kinde API
+      #   VITE_KINDE_REDIRECT_URI             defaults to <new-origin>/auth/callback
+      #   GOOGLE_HEALTH_CLIENT_ID, GOOGLE_HEALTH_CLIENT_SECRET,
+      #   GOOGLE_HEALTH_REDIRECT_URI          optional device sync
+      #   ADMIN_TOKEN                         script-only admin bypass
+      #   CORS_ALLOWED_ORIGINS                only needed for cross-origin calls

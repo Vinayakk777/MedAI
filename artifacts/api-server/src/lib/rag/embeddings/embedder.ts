@@ -247,7 +247,12 @@ export function getEmbedder(name: string): EmbeddingProvider | undefined {
   return embedderRegistry.get(name);
 }
 
-export function createEmbedder(): EmbeddingProvider {
+/**
+ * Build the configured embedding provider, or return `null` when no provider
+ * key is set. Retrieval can still run in keyword-only mode in that case;
+ * ingestion/admin callers that require embeddings use `createEmbedder()`.
+ */
+export function createOptionalEmbedder(): EmbeddingProvider | null {
   // Priority 1: OpenAI (if key provided)
   if (process.env.OPENAI_API_KEY) {
     console.log("[embedder] Using OpenAI embeddings (1536-dim)");
@@ -260,7 +265,12 @@ export function createEmbedder(): EmbeddingProvider {
     const inner = new GoogleAIEmbedder({ apiKey: process.env.GOOGLE_AI_API_KEY });
     return new CachedEmbedder(inner);
   }
-  // Fallback: throw error
+  return null;
+}
+
+export function createEmbedder(): EmbeddingProvider {
+  const embedder = createOptionalEmbedder();
+  if (embedder) return embedder;
   throw new Error(
     "No embedding provider configured. Set GOOGLE_AI_API_KEY (free) or OPENAI_API_KEY."
   );

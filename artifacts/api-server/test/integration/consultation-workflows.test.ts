@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
@@ -88,6 +90,7 @@ vi.mock("../../src/lib/observability/providerComparator", () => ({
 }));
 
 import router from "../../src/routes/conversations";
+import { chatAttachmentsDir, ensureDir, toStoredPath } from "../../src/lib/storage/paths";
 
 const fake = () => dbHolder.mock.db.__fake;
 
@@ -518,6 +521,74 @@ describe("consultation workflows", () => {
     expect(done.aiMessage.content).toContain("symptoms");
   });
 
+  it("refuses a non-medical question without calling the LLM or RAG", async () => {
+    seedConversation();
+
+    const res = await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", { content: "Who won the football match yesterday?" }),
+    );
+
+    expect(res.status).toBe(200);
+    const events = sseEvents(res.text);
+    const done = events.find((e) => e.done);
+    expect(done.aiMessage.content).toContain("I can't help you with that");
+    expect(done.userMessage.content).toBe("Who won the football match yesterday?");
+    expect(llmMock.generateStructured).not.toHaveBeenCalled();
+    expect(llmMock.generateJSON).not.toHaveBeenCalled();
+    expect(ragMock.formatEvidenceForPrompt).not.toHaveBeenCalled();
+    expect(safetyMock.evaluate).not.toHaveBeenCalled();
+
+    const messages = fake().getRows("messages");
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatchObject({ role: "user" });
+    expect(messages[1].role).toBe("assistant");
+    expect(messages[1].content).toContain("I can't help you with that");
+  });
+
+  it("does not refuse a generic caption when the message carries an attachment", async () => {
+    seedConversation();
+    fake().seed("chatAttachments", {
+      id: "att-generic",
+      userId: "user-a",
+      storageKey: "missing-file.png",
+      mimeType: "image/png",
+      name: "photo.png",
+      size: 123,
+    });
+
+    const res = await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", {
+        content: "describe this image",
+        attachments: [{ id: "att-generic" }],
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const done = sseEvents(res.text).find((e) => e.done);
+    expect(done.aiMessage.content).not.toContain("I can't help you with that");
+    expect(llmMock.generateStructured).toHaveBeenCalledOnce();
+    await flush();
+  });
+
+  it("lets a greeting through to the LLM without RAG abstention", async () => {
+    seedConversation();
+
+    const res = await request(
+      "/conversations/conv-1/messages",
+      jsonRequest("POST", { content: "hello" }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(sseEvents(res.text).find((e) => e.done).aiMessage.content).toContain(
+      "A normal resting heart rate",
+    );
+    expect(llmMock.generateStructured).toHaveBeenCalledOnce();
+    expect(ragMock.formatEvidenceForPrompt).not.toHaveBeenCalled();
+    await flush();
+  });
+
   it("uses the vision model and links owned attachments to the message", async () => {
     seedConversation();
     fake().seed("chatAttachments", {
@@ -553,6 +624,150 @@ describe("consultation workflows", () => {
     expect(done.aiMessage.content).toContain("[Your document] rash.png");
 
     await flush();
+  });
+
+  it("sends at most three images to the vision model and passes extra images as observations", async () => {
+    seedConversation();
+    const dir = chatAttachmentsDir("user-a");
+    ensureDir(dir);
+    const files: string[] = [];
+    const idPrefix = `batch-${process.pid}-${Date.now()}`;
+    const ids: string[] = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const filePath = path.join(dir, `${idPrefix}-${index}.png`);
+      fs.writeFileSync(filePath, Buffer.from([137, 80, 78, 71, index]));
+      files.push(filePath);
+      const id = `att-${idPrefix}-${index}`;
+      ids.push(id);
+      fake().seed("chatAttachments", {
+        id,
+        userId: "user-a",
+        storageKey: toStoredPath(filePath),
+        mimeType: "image/png",
+        name: `report-${index}.png`,
+        size: 5,
+      });
+    }
+
+    try {
+      llmMock.generateStructured.mockImplementation(async (args: any) => {
+        if (args.schemaName === "extra_image_observations") {
+          return {
+            data: {
+              observations: [
+                { imageIndex: 1, description: "Report 4 shows TSH 4.2 mIU/L" },
+                { imageIndex: 2, description: "Report 5 shows glucose 99 mg/dL" },
+              ],
+            },
+          };
+        }
+        return defaultStructured();
+      });
+
+      const res = await request(
+        "/conversations/conv-1/messages",
+        jsonRequest("POST", {
+          content: "Compare these five reports.",
+          attachments: ids.map((id) => ({ id })),
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      const calls = llmMock.generateStructured.mock.calls.map((call) => call[0]);
+      expect(calls).toHaveLength(2);
+
+      const extraCall = calls.find((call) => call.schemaName === "extra_image_observations");
+      expect(extraCall.model).toBe("test-vision");
+      expect(extraCall.mode).toBe("json_object");
+      const extraParts = extraCall.messages[0].content as any[];
+      expect(extraParts.filter((part) => part.type === "image_url")).toHaveLength(2);
+      expect(extraParts[1].image_url.url).toContain(
+        Buffer.from([137, 80, 78, 71, 4]).toString("base64"),
+      );
+      expect(extraParts[2].image_url.url).toContain(
+        Buffer.from([137, 80, 78, 71, 5]).toString("base64"),
+      );
+
+      const answerCall = calls.find((call) => call.schemaName !== "extra_image_observations");
+      const answerTurn = answerCall.messages[answerCall.messages.length - 1];
+      const answerParts = answerTurn.content as any[];
+      expect(answerParts.filter((part) => part.type === "image_url")).toHaveLength(3);
+      const observationText = answerParts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("\n");
+      expect(observationText).toContain("Report 4 shows TSH 4.2 mIU/L");
+      expect(observationText).toContain("Image 2 (report-5.png): Report 5 shows glucose 99 mg/dL");
+
+      const done = sseEvents(res.text).find((event) => event.done);
+      expect(done.aiMessage.content).toContain("A normal resting heart rate");
+      await flush();
+    } finally {
+      for (const filePath of files) fs.rmSync(filePath, { force: true });
+    }
+  });
+
+  it("tells the model when extra images could not be analyzed", async () => {
+    seedConversation();
+    const dir = chatAttachmentsDir("user-a");
+    ensureDir(dir);
+    const files: string[] = [];
+    const idPrefix = `batchfail-${process.pid}-${Date.now()}`;
+    const ids: string[] = [];
+    for (let index = 1; index <= 4; index += 1) {
+      const filePath = path.join(dir, `${idPrefix}-${index}.png`);
+      fs.writeFileSync(filePath, Buffer.from([137, 80, 78, 71, index]));
+      files.push(filePath);
+      const id = `att-${idPrefix}-${index}`;
+      ids.push(id);
+      fake().seed("chatAttachments", {
+        id,
+        userId: "user-a",
+        storageKey: toStoredPath(filePath),
+        mimeType: "image/png",
+        name: `report-${index}.png`,
+        size: 5,
+      });
+    }
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      llmMock.generateStructured.mockImplementation(async (args: any) => {
+        if (args.schemaName === "extra_image_observations") {
+          return { data: null, error: "invalid_json" };
+        }
+        return defaultStructured();
+      });
+
+      const res = await request(
+        "/conversations/conv-1/messages",
+        jsonRequest("POST", {
+          content: "Compare these reports.",
+          attachments: ids.map((id) => ({ id })),
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      const calls = llmMock.generateStructured.mock.calls.map((call) => call[0]);
+      expect(calls).toHaveLength(2);
+      const answerCall = calls.find((call) => call.schemaName !== "extra_image_observations");
+      expect(answerCall.systemPrompt).toContain(
+        "1 additional attached image(s) could not be analyzed. Only the 3 directly attached image(s) were examined",
+      );
+      const answerParts = answerCall.messages[answerCall.messages.length - 1].content as any[];
+      expect(answerParts.filter((part) => part.type === "image_url")).toHaveLength(3);
+      expect(
+        answerParts
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n"),
+      ).not.toContain("Observations from the remaining images");
+
+      await flush();
+    } finally {
+      consoleError.mockRestore();
+      for (const filePath of files) fs.rmSync(filePath, { force: true });
+    }
   });
 
   it("grounds a PDF answer in extracted page text and cites the page", async () => {

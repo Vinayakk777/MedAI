@@ -442,6 +442,21 @@ function vectorResult(overrides: Record<string, any> = {}) {
   };
 }
 
+function keywordRow(overrides: Record<string, any> = {}) {
+  return {
+    id: "chunk-kw",
+    document_id: "doc-kw",
+    source_id: "source-kw",
+    content: "Headache guidance for adults: rest, hydration, and simple analgesia.",
+    content_preview: "Headache guidance for adults",
+    section: "Overview",
+    heading: "Overview",
+    metadata: {},
+    rank: 0.06,
+    ...overrides,
+  };
+}
+
 describe("RagEngine", () => {
   it("runs the retrieval pipeline and returns cited evidence", async () => {
     seedDoc({ id: "doc-1", organization: "WHO", title: "Headache guidance" });
@@ -581,5 +596,49 @@ describe("RagEngine", () => {
     expect(evidenceBlock).toContain("[MEDICAL EVIDENCE]");
     expect(evidenceBlock).toContain("No high-confidence medical evidence");
     expect(evidenceBlock).toContain("[/MEDICAL EVIDENCE]");
+  });
+
+  it("retrieves and cites evidence in keyword-only mode when no embedding provider is configured", async () => {
+    seedDoc({
+      id: "doc-kw",
+      organization: "WHO",
+      title: "Headache guidance",
+      publicationDate: new Date("2024-01-01T00:00:00Z"),
+    });
+    const vectorStore = createVectorStore([]);
+    const execute = vi.fn(async () => ({ rows: [keywordRow()] }));
+    const previousExecute = dbHolder.mock.db.execute;
+    dbHolder.mock.db.execute = execute;
+
+    try {
+      const engine = new RagEngine({ vectorStore, embedder: null });
+      const response = await engine.query({ text: "headache guidance for adults" });
+
+      expect(vectorStore.search).not.toHaveBeenCalled();
+      expect(execute).toHaveBeenCalled();
+      expect(pubmed.liveSearchAndIngest).not.toHaveBeenCalled();
+      expect(response.outcome).toBe("answered");
+      expect(response.hasEvidence).toBe(true);
+      expect(response.topEvidenceScore).toBeGreaterThanOrEqual(0.3);
+      expect(response.citations).toHaveLength(1);
+      expect(response.citations[0]).toMatchObject({
+        chunkId: "chunk-kw",
+        documentId: "doc-kw",
+        organization: "WHO",
+        guidelineName: "Headache guidance",
+      });
+      // ts_rank 0.06 is normalized to the strongest keyword hit (1.0).
+      expect(response.citations[0].retrievalScore).toBeCloseTo(1);
+
+      const formatted = await engine.formatEvidenceForPrompt({
+        text: "headache guidance for adults",
+      });
+      expect(formatted.outcome).toBe("answered");
+      expect(formatted.citations).toHaveLength(1);
+      expect(formatted.evidenceBlock).toContain("Source: WHO");
+      expect(formatted.evidenceBlock).not.toContain("No high-confidence medical evidence");
+    } finally {
+      dbHolder.mock.db.execute = previousExecute;
+    }
   });
 });

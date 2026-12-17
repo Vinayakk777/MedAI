@@ -63,7 +63,7 @@ Then start the API only.
    - **Node version** → `22` (set as `NODE_VERSION=22` env var, or set in the service's Node settings).
 3. **Build command** (Run this at the repo root):
    ```bash
-   npm i -g pnpm && pnpm install --frozen-lockfile && pnpm run build
+   npx --yes pnpm@11.17.0 install --frozen-lockfile && npx --yes pnpm@11.17.0 run build
    ```
    - `pnpm run build` runs `pnpm run typecheck` then `pnpm -r --if-present run build`, building `artifacts/medical-ai` → `dist/public` and `artifacts/api-server` → `dist/index.mjs`.
    - First deploy may be slow (pnpm cache). Later deploys reuse the cache.
@@ -94,6 +94,8 @@ Then start the API only.
 | `GOOGLE_HEALTH_CLIENT_ID` | *(optional)* your Google OAuth client ID |
 | `GOOGLE_HEALTH_CLIENT_SECRET` | *(optional)* your Google OAuth client secret |
 | `GOOGLE_HEALTH_REDIRECT_URI` | *(optional)* `https://<your-app>.onrender.com/dashboard` |
+| `RUN_SCHEMA_CATCHUP` | `1` — applies the idempotent catch-up migration at boot |
+| `USAGE_HASH_SALT` | *(recommended)* long random string; salts pseudonymous usage hashes |
 | `DEV_AUTH_USER_ID` | **DO NOT SET** — never set in production. It's a local-only auth bypass guarded by `NODE_ENV !== "production"`. |
 
 > **Important:** `OPENAI_API_KEY` is optional. It enables OpenAI as a fallback LLM and OpenAI embeddings. If it is unset, the app uses Groq for chat and falls back to Google AI embeddings when `GOOGLE_AI_API_KEY` is set; otherwise RAG embedding creation is unavailable and answers arrive without sources (the rest of the app works). Google's 768-dim vectors are zero-padded to the 1536-wide pgvector column, so citations work without an OpenAI key.
@@ -217,3 +219,25 @@ Push to the repo branch Render watches → Render auto-rebuilds with the same Bu
 - **Kinde** free — 10,500 MAU (no pausing, no custom domain needed).
 - **UptimeRobot** free — 50 monitors.
 - **Total: $0/mo.**
+
+---
+
+## 13. Deploying a brand-new instance via Render Blueprint
+
+`render.yaml` at the repo root defines a complete free Web Service (`medai26` in Ohio by default) so you don't have to configure build/start/env vars by hand.
+
+1. **Commit and push `render.yaml` + the app changes to `main`** — Render builds from GitHub, not from your local machine.
+2. In Render: **New -> Blueprint** -> select the `Vinayakk777/MedAI` repo -> **Apply**.
+3. Render prompts for the `sync: false` values from `render.yaml`:
+   - `DATABASE_URL` (Neon pooled URL)
+   - `GROQ_API_KEY`
+   - `KINDE_DOMAIN`, `KINDE_CLIENT_ID`
+   - `VITE_KINDE_DOMAIN`, `VITE_KINDE_CLIENT_ID`
+   
+   `USAGE_HASH_SALT` is generated automatically; `NODE_VERSION=22`, `PORT=5000`, `BASE_PATH=/`, `NODE_ENV=production`, `RUN_SCHEMA_CATCHUP=1` are preset.
+4. **Kinde dashboard**: add the new callback URL `https://<new-service>.onrender.com/auth/callback` (and logout URL `https://<new-service>.onrender.com/`) under the SPA application's allowed URLs. Leave `VITE_KINDE_REDIRECT_URI` unset so it defaults to the new origin.
+5. **Keep-alive**: `.github/workflows/keepalive.yml` pings `https://medai26.onrender.com` by default. Either rename the service to match, or set a repository variable `APP_URL` (Settings -> Secrets and variables -> Actions -> Variables) to your new service URL. Keep only one free instance warm — two always-awake free services exceed Render's 750 instance-hours/month.
+6. **Verify**:
+   - `GET https://<new-service>.onrender.com/api/healthz` -> `{"status":"ok"}`
+   - `GET https://<new-service>.onrender.com/api/version` -> shows the deployed commit
+   - Homepage loads and signing in redirects back to `/auth/callback`.

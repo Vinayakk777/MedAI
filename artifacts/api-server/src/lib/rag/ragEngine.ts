@@ -19,7 +19,7 @@ import {
   type RetrievalConfig,
 } from "./retrieval/retrievalConfig";
 import { ragCache } from "./cache";
-import { createEmbedder } from "./embeddings/embedder";
+import { createOptionalEmbedder } from "./embeddings/embedder";
 import { liveSearchAndIngest } from "./providers/pubmedLive";
 import { sanitizeUntrustedEvidence } from "../safety/untrustedEvidence";
 
@@ -48,7 +48,7 @@ import { sanitizeUntrustedEvidence } from "../safety/untrustedEvidence";
  */
 export class RagEngine {
   private vectorStore: VectorStore;
-  private embedder: EmbeddingProvider;
+  private embedder: EmbeddingProvider | null;
   private hybridSearch: HybridSearchEngine;
   private simpleReRanker: SimpleReRanker;
   private llmReRanker: LLMReRanker;
@@ -60,12 +60,19 @@ export class RagEngine {
 
   constructor(params?: {
     vectorStore?: VectorStore;
-    embedder?: EmbeddingProvider;
+    embedder?: EmbeddingProvider | null;
     maxRetries?: number;
     retrievalConfig?: Partial<RetrievalConfig>;
   }) {
     this.vectorStore = params?.vectorStore ?? new PgVectorStore();
-    this.embedder = params?.embedder ?? createEmbedder();
+    // Missing embedding credentials must not disable retrieval entirely:
+    // `HybridSearchEngine` falls back to keyword-only search when embedder is
+    // null. Ingestion/admin paths still call `createEmbedder()` and get a
+    // clear error instead of silently storing unsearchable chunks.
+    this.embedder =
+      params && "embedder" in params
+        ? params.embedder ?? null
+        : createOptionalEmbedder();
     this.hybridSearch = new HybridSearchEngine(this.vectorStore, this.embedder);
     this.simpleReRanker = new SimpleReRanker();
     this.llmReRanker = new LLMReRanker();
@@ -166,10 +173,16 @@ export class RagEngine {
     // This grows the knowledge base organically with user queries.
     // Runs in parallel with retrieval prep; errors are non-fatal.
     let liveIngestResult: { articlesFound: number; articlesIngested: number } | null = null;
-    const liveIngestPromise = liveSearchAndIngest(normalizedQuery).catch((err) => {
-      console.error("[rag] live PubMed search failed:", err);
-      return null;
-    });
+    // Live ingestion embeds articles into the shared store, so it cannot run
+    // without an embedding provider. Skip the external PubMed calls entirely
+    // in keyword-only mode instead of failing one article at a time.
+    const liveIngestPromise: Promise<{ articlesFound: number; articlesIngested: number } | null> =
+      this.embedder
+        ? liveSearchAndIngest(normalizedQuery).catch((err) => {
+            console.error("[rag] live PubMed search failed:", err);
+            return null;
+          })
+        : Promise.resolve(null);
 
     // ── Stage 1: Query Rewriting ──
     // Expand user query with medical synonyms to improve retrieval recall.

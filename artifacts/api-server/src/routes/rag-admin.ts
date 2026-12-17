@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { requireAdmin } from "../middlewares/requireAdmin";
 import { db, knowledgeSourcesTable, medicalDocumentsTable, documentChunksTable, retrievalLogsTable, citationRecordsTable, EMBEDDING_DIMENSIONS } from "@workspace/db";
 import { eq, desc, and, sql, count } from "drizzle-orm";
-import { createEmbedder } from "../lib/rag/embeddings/embedder";
+import { createEmbedder, createOptionalEmbedder } from "../lib/rag/embeddings/embedder";
 import { IngestionPipeline } from "../lib/rag/ingestion/pipeline";
 import { HybridSearchEngine } from "../lib/rag/retrieval/hybridSearch";
 import { PgVectorStore } from "../lib/rag/vector-store/pgVectorStore";
@@ -226,7 +226,7 @@ router.get("/rag-admin/retrieval-probe", requireAdmin, async (req, res) => {
   }
   try {
     const store = new PgVectorStore();
-    const engine = new HybridSearchEngine(store, createEmbedder());
+    const engine = new HybridSearchEngine(store, createOptionalEmbedder());
     const result = await engine.diagnose({ query, topK: 5 });
     res.json({ query, ...result, vectorError: store.lastError });
   } catch (err) {

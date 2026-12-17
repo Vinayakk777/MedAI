@@ -323,6 +323,56 @@ describe("HybridSearchEngine RRF mode", () => {
   });
 });
 
+describe("HybridSearchEngine keyword-only mode", () => {
+  it("uses keyword search when no embedder is configured and normalizes ts_rank scores", async () => {
+    const vectorStore = createVectorStore([vectorResult("should-not-run", 0.9)]);
+    // Natural-language ts_rank values are typically far below 1.
+    setKeywordRows([keywordRow("a", 0.6), keywordRow("b", 0.3)]);
+
+    const results = await new HybridSearchEngine(vectorStore, null).search({
+      query: "blood pressure guidance",
+      topK: 10,
+    });
+
+    expect(vectorStore.search).not.toHaveBeenCalled();
+    expect(results.map((result) => result.chunkId)).toEqual(["a", "b"]);
+    expect(results[0].keywordScore).toBeCloseTo(1);
+    expect(results[0].combinedScore).toBeCloseTo(1);
+    expect(results[1].keywordScore).toBeCloseTo(0.5);
+    expect(results[1].combinedScore).toBeCloseTo(0.5);
+  });
+
+  it("normalizes keyword-only scores in RRF mode as well", async () => {
+    const vectorStore = createVectorStore([]);
+    setKeywordRows([keywordRow("a", 0.4), keywordRow("b", 0.2)]);
+
+    const results = await new HybridSearchEngine(vectorStore, null).search({
+      query: "migraine treatment",
+      topK: 10,
+      fusion: "rrf",
+    });
+
+    expect(results.map((result) => result.chunkId)).toEqual(["a", "b"]);
+    expect(results[0].combinedScore).toBeCloseTo(1);
+    expect(results[1].combinedScore).toBeCloseTo(0.5);
+  });
+
+  it("reports the semantic branch as disabled in diagnose", async () => {
+    const vectorStore = createVectorStore([]);
+    setKeywordRows([keywordRow("a", 0.5)]);
+
+    const result = await new HybridSearchEngine(vectorStore, null).diagnose({
+      query: "blood pressure guidance",
+      topK: 5,
+    });
+
+    expect(result.semantic).toEqual({ status: "disabled", count: 0 });
+    expect(result.keyword).toMatchObject({ status: "ok", count: 1 });
+    expect(result.fused).toBe(1);
+    expect(result.results[0].combinedScore).toBeCloseTo(1);
+  });
+});
+
 describe("HybridSearchEngine keyword fallback", () => {
   it("drops question words and retries with any-term matching", async () => {
     const vectorStore = createVectorStore([]);

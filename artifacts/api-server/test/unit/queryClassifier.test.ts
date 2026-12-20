@@ -124,6 +124,11 @@ describe("classifyQueryScope", () => {
       "I have a toothache.",
       "What should I eat to lose weight?",
       "How can I prevent malaria?",
+      "What is a normal heart rate for an elderly adult?",
+      "Is heart rate different for senior patients?",
+      "What about old age adults?",
+      "Geriatric heart rate range.",
+      "Aged patient blood pressure guidance.",
     ]) {
       const result = classifyQueryScope(query);
       expect(result.scope, query).toBe("medical");

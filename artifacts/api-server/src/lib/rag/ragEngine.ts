@@ -339,11 +339,35 @@ export class RagEngine {
         ),
       0,
     );
+
+    // Term-overlap gate: if none of the retrieved chunks contain any key query
+    // term, the evidence is topically unrelated (e.g. aging/mice/DNA-methylation
+    // chunks for a heart-rate question). Semantic similarity alone can surface
+    // tangential content, so require at least one verbatim term match before
+    // accepting evidence as sufficient.
+    const GENERIC_TERMS = new Set([
+      "normal", "what", "how", "when", "where", "which", "who", "why",
+      "good", "bad", "best", "worst", "high", "low", "new", "old",
+      "general", "common", "typical", "standard", "regular",
+    ]);
+    const keyTerms = normalizedQuery
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length > 3 && !GENERIC_TERMS.has(t));
+
+    const topicallyUnrelated =
+      keyTerms.length > 0 &&
+      citations.length > 0 &&
+      !citations.some((c) =>
+        keyTerms.some((term) => c.evidenceText.toLowerCase().includes(term)),
+      );
+
     const abandonedForWeakEvidence =
       citations.length > 0 &&
       topEvidenceScore < this.retrievalConfig.minEvidenceScore;
 
-    if (abandonedForWeakEvidence || citations.length === 0) {
+    if (topicallyUnrelated || abandonedForWeakEvidence || citations.length === 0) {
       const abstentionResponse: RagResponse = {
         query: normalizedQuery,
         rewrittenQuery: metrics.usedQueryRewrite ? searchQuery : undefined,

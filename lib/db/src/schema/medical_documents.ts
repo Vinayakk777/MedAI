@@ -48,6 +48,7 @@ export const docUploadsTable = pgTable("user_documents", {
   fileSize: real("file_size"),
   mimeType: text("mime_type"),
   storagePath: text("storage_path"),
+  fileData: text("file_data"),
   encryptedPath: text("encrypted_path"),
   encryptionIv: text("encryption_iv"),
   fileHash: text("file_hash"),

@@ -6,7 +6,7 @@ import { PrescriptionParser } from "./prescriptionParser";
 import { ImageAnalyzer } from "./imageAnalyzer";
 import { TrendComparator } from "./trendComparator";
 import { ClinicalSummarizer } from "./clinicalSummarizer";
-import { toStoredPath, safeUserSegment, safeExtension, sanitizeFileName } from "../storage/paths";
+import { safeUserSegment, safeExtension, sanitizeFileName } from "../storage/paths";
 import type { UploadRequest, UploadResult, DocumentSearchParams, DocumentSearchResult, DocumentType } from "./types";
 
 export class DocumentManager {
@@ -29,12 +29,12 @@ export class DocumentManager {
   async upload(
     userId: string, file: { originalname: string; size: number; mimetype: string; filename?: string; path?: string; buffer?: Buffer; }, request: UploadRequest
   ): Promise<UploadResult> {
-    // The path recorded in the database must be the path the file was actually
-    // written to. Deriving it from `file.path` (rather than rebuilding it from
-    // the user id and timestamp) keeps storage and metadata in sync.
-    const storagePath = file.path
-      ? toStoredPath(file.path)
-      : `user-documents/${safeUserSegment(userId)}/${Date.now()}_${sanitizeFileName(file.originalname, `document${safeExtension(file.originalname)}`)}`;
+    // Store the file bytes in Neon (bytea) so uploads survive redeploys.
+    // `storagePath` is kept for backward compatibility but no longer points
+    // to a required disk file.
+    const storagePath = `user-documents/${safeUserSegment(userId)}/${Date.now()}_${sanitizeFileName(file.originalname, `document${safeExtension(file.originalname)}`)}`;
+
+    const fileData = file.buffer ? file.buffer.toString("base64") : null;
 
     const [saved] = await db.insert(docUploadsTable).values({
       userId,
@@ -44,6 +44,7 @@ export class DocumentManager {
       fileSize: file.size,
       mimeType: file.mimetype,
       storagePath,
+      fileData,
       title: request.title,
       description: request.description,
       tags: request.tags || [],
@@ -107,6 +108,19 @@ export class DocumentManager {
   async getById(documentId: string): Promise<any> {
     const rows = await db.select().from(docUploadsTable).where(eq(docUploadsTable.id, documentId)).limit(1);
     return rows[0] || null;
+  }
+
+  async getFileData(documentId: string): Promise<{ fileData: Buffer | null; fileName: string; mimeType: string } | null> {
+    const rows = await db.select({ fileData: docUploadsTable.fileData, fileName: docUploadsTable.fileName, mimeType: docUploadsTable.mimeType })
+      .from(docUploadsTable)
+      .where(eq(docUploadsTable.id, documentId))
+      .limit(1);
+    if (rows.length === 0) return null;
+    return {
+      fileData: rows[0].fileData ? Buffer.from(rows[0].fileData, "base64") : null,
+      fileName: rows[0].fileName,
+      mimeType: rows[0].mimeType ?? "application/octet-stream",
+    };
   }
 
   async softDelete(documentId: string): Promise<void> {

@@ -543,8 +543,8 @@ describe("RagEngine", () => {
     const vectorStore = createVectorStore([vectorResult()]);
     const engine = new RagEngine({ vectorStore, embedder: createEmbedder() });
 
-    const first = await engine.query({ text: "cached query about headaches" });
-    const second = await engine.query({ text: "cached query about headaches" });
+    const first = await engine.query({ text: "cached query about headaches", userId: "user-1" });
+    const second = await engine.query({ text: "cached query about headaches", userId: "user-1" });
 
     expect(second).toBe(first);
     expect(vectorStore.search).toHaveBeenCalledOnce();

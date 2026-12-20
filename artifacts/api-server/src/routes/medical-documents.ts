@@ -2,32 +2,15 @@ import { Router, type IRouter, type Request } from "express";
 import { requireAuth, type AuthRequest } from "../middlewares/requireAuth";
 import { DocumentManager } from "../lib/medical-documents/documentManager";
 import { db, docUploadsTable, docLabValuesTable } from "@workspace/db";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, like, or, sql, inArray } from "drizzle-orm";
 import multer from "multer";
 import { randomUUID } from "crypto";
-import { ensureDir, safeExtension, userDocumentsDir } from "../lib/storage/paths";
 
 const router: IRouter = Router();
 const docManager = new DocumentManager();
 
-const storage = multer.diskStorage({
-  destination: (req: any, _file: any, cb: any) => {
-    const userId = (req as AuthRequest).userId;
-    const dir = userDocumentsDir(userId);
-    try {
-      ensureDir(dir);
-      cb(null, dir);
-    } catch (err) {
-      cb(err as Error, dir);
-    }
-  },
-  filename: (_req: any, file: any, cb: any) => {
-    const ext = safeExtension(file.originalname);
-    cb(null, `${Date.now()}_${randomUUID()}${ext}`);
-  },
-});
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req: any, file: any, cb: any) => {
     const allowedMimes = [
@@ -89,6 +72,22 @@ router.get("/medical-documents/:id", requireAuth, async (req: AuthRequest, res) 
   }
 });
 
+router.get("/medical-documents/:id/download", requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = req.params.id as string;
+    const file = await docManager.getFileData(id);
+    if (!file || !file.fileData) { res.status(404).json({ error: "File not found in database" }); return; }
+    const doc = await docManager.getById(id);
+    if (!doc || doc.userId !== req.userId) { res.status(404).json({ error: "Not found" }); return; }
+    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.fileName}"`);
+    res.setHeader("Content-Length", String(file.fileData.length));
+    res.send(file.fileData);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to download document" });
+  }
+});
+
 router.delete("/medical-documents/:id", requireAuth, async (req: AuthRequest, res) => {
   try {
     const id = req.params.id as string;
@@ -133,7 +132,7 @@ router.post("/medical-documents/:id/process", requireAuth, async (req: AuthReque
 
     await docManager.updateStatus(id, "ocr_processing");
 
-    const ocrResult = await docManager.ocr.processDocument(id, doc.storagePath);
+    const ocrResult = await docManager.ocr.processDocument(id);
     const combinedText = `${ocrResult.processedText} ${ocrResult.rawText}`;
     const imageTypes = ["chest_xray", "dental_xray", "skin_photograph", "eye_photograph", "wound_image"];
 

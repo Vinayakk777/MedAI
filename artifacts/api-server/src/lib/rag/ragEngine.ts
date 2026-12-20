@@ -88,8 +88,10 @@ export class RagEngine {
     const normalizedQuery = query.text.replace(/\s+/g, " ").trim();
     const cacheScope = this.cacheScope(query);
 
-    // Check cache
-    if (query.useCache !== false) {
+    // Check cache — only cache when we have a userId to scope the entry.
+    // Without a userId (new/unauthenticated chats), every new chat would share
+    // the same unscoped cache key and get served someone else's cached chunks.
+    if (query.useCache !== false && query.userId) {
       const cached = ragCache.get(normalizedQuery, query.pipelineStage, cacheScope);
       if (cached) return cached;
     }
@@ -103,8 +105,10 @@ export class RagEngine {
         result.latencyMs = Date.now() - startTime;
         result.wasFallback = wasFallback;
 
-        // Cache the result
-        ragCache.set(normalizedQuery, result, query.pipelineStage, undefined, cacheScope);
+        // Cache the result — only when scoped to a user
+        if (query.userId) {
+          ragCache.set(normalizedQuery, result, query.pipelineStage, undefined, cacheScope);
+        }
 
         // Log retrieval
         this.logRetrieval(normalizedQuery, result, query);
@@ -141,7 +145,9 @@ export class RagEngine {
       wasFallback: true,
     };
 
-    ragCache.set(normalizedQuery, noEvidenceResult, query.pipelineStage, 30000, cacheScope);
+    if (query.userId) {
+      ragCache.set(normalizedQuery, noEvidenceResult, query.pipelineStage, 30000, cacheScope);
+    }
     return noEvidenceResult;
   }
 

@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import path from "node:path";
 import type { OcrResult, OcrField } from "./types";
 import { extractPdfPages, ocrImage } from "../pdf/extractPdf";
-import { resolveStoredPath } from "../storage/paths";
 
 const COMMON_PATTERNS = {
   patientName: /(?:patient\s*(?:name|id|detail)|name\s*:)\s*([A-Za-z\s]+)/i,
@@ -17,10 +16,27 @@ const COMMON_PATTERNS = {
 };
 
 export class OcrPipeline {
-  async processDocument(documentId: string, filePath: string): Promise<OcrResult> {
+  async processDocument(documentId: string): Promise<OcrResult> {
     const startTime = Date.now();
     try {
-      const rawText = await this.extractText(filePath);
+      // Fetch file bytes from Neon (bytea). Falls back to disk path for
+      // legacy uploads that predate DB storage.
+      const [doc] = await db.select({ fileData: docUploadsTable.fileData, storagePath: docUploadsTable.storagePath })
+        .from(docUploadsTable)
+        .where(eq(docUploadsTable.id, documentId))
+        .limit(1);
+      if (!doc) throw new Error("Document not found");
+
+      let buffer: Buffer | null = doc.fileData ? Buffer.from(doc.fileData, "base64") : null;
+      let filePath: string | null = doc.storagePath ?? null;
+
+      if (!buffer && filePath) {
+        const fs = await import("fs/promises");
+        buffer = await fs.readFile(filePath);
+      }
+      if (!buffer) throw new Error("No file data available");
+
+      const rawText = await this.extractText(buffer);
       const processedText = this.cleanText(rawText);
       const extractedFields = this.extractFields(processedText);
       const confidence = this.calculateConfidence(extractedFields);
@@ -66,19 +82,18 @@ export class OcrPipeline {
     }
   }
 
-  private async extractText(filePath: string): Promise<string> {
-    const fs = await import("fs/promises");
-    // Stored paths are relative to `uploads/`; resolve them consistently and
-    // reject anything that escapes the upload root.
-    const resolved = resolveStoredPath(filePath) ?? filePath;
-    const ext = path.extname(resolved).slice(1).toLowerCase();
+  private async extractText(buffer: Buffer): Promise<string> {
+    // Determine file type from magic bytes since we no longer rely on
+    // file extensions or disk paths.
+    const pdfHeader = buffer.subarray(0, 5);
+    const isPdf = pdfHeader[0] === 0x25 && pdfHeader[1] === 0x50 && pdfHeader[2] === 0x44 && pdfHeader[3] === 0x46;
+    const isPng = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+    const isJpg = buffer.subarray(0, 3).equals(Buffer.from([0xFF, 0xD8, 0xFF]));
+    const isWebp = buffer.subarray(0, 4).equals(Buffer.from([0x52, 0x49, 0x46, 0x46])) && buffer.subarray(8, 12).equals(Buffer.from([0x57, 0x45, 0x42, 0x50]));
+    const isTiff = buffer.subarray(0, 4).equals(Buffer.from([0x49, 0x49, 0x2A, 0x00])) || buffer.subarray(0, 4).equals(Buffer.from([0x4D, 0x4D, 0x00, 0x2A]));
+    const isBmp = buffer.subarray(0, 2).equals(Buffer.from([0x42, 0x4D]));
 
-    if (ext === "txt" || ext === "csv") {
-      return await fs.readFile(resolved, "utf-8");
-    }
-
-    if (ext === "pdf") {
-      const buffer = await fs.readFile(resolved);
+    if (isPdf) {
       const result = await extractPdfPages(buffer);
       if (result.status === "failed") {
         return "[OCR: PDF text could not be extracted]";
@@ -89,9 +104,8 @@ export class OcrPipeline {
         .join("\n\n");
     }
 
-    if (["jpg", "jpeg", "png", "webp", "tiff", "bmp"].includes(ext)) {
+    if (isPng || isJpg || isWebp || isTiff || isBmp) {
       try {
-        const buffer = await fs.readFile(resolved);
         const text = await ocrImage(buffer);
         return text || "[OCR: Image text extraction unavailable]";
       } catch {
@@ -99,7 +113,12 @@ export class OcrPipeline {
       }
     }
 
-    return "[OCR: Unsupported file format]";
+    // Fallback: try UTF-8 text decode for .txt / .csv.
+    try {
+      return buffer.toString("utf-8");
+    } catch {
+      return "[OCR: Unsupported file format]";
+    }
   }
 
   private cleanText(raw: string): string {

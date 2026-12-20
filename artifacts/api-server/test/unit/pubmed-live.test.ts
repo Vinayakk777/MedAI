@@ -32,6 +32,7 @@ vi.mock("../../src/lib/rag/embeddings/embedder", () => ({
 }));
 
 import {
+  buildPhraseQueries,
   buildSearchTerms,
   extractText,
 } from "../../src/lib/rag/providers/pubmedLive";
@@ -99,5 +100,45 @@ describe("buildSearchTerms", () => {
       "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi",
     );
     expect(terms.length).toBeLessThanOrEqual(8);
+  });
+
+  it("extracts medical phrases as phrases", () => {
+    const terms = buildSearchTerms("normal heart rate of a 22-year-old male");
+    expect(terms).toContain("heart rate");
+    expect(terms).toContain("normal");
+    expect(terms).toContain("male");
+  });
+
+  it("does not duplicate phrase words as single terms", () => {
+    const terms = buildSearchTerms("resting heart rate and blood pressure");
+    expect(terms).toContain("resting heart rate");
+    expect(terms).toContain("blood pressure");
+    expect(terms).not.toContain("heart");
+    expect(terms).not.toContain("rate");
+    expect(terms).not.toContain("blood");
+    expect(terms).not.toContain("pressure");
+  });
+
+  describe("buildPhraseQueries", () => {
+    it("returns quoted phrase queries for medical phrases", () => {
+      const queries = buildPhraseQueries(["heart rate", "male"]);
+      expect(queries).toContain('"heart rate"');
+      expect(queries).toContain("male");
+      expect(queries).toContain('"heart rate" AND male');
+      expect(queries).toContain("heart rate OR male");
+    });
+
+    it("returns word-only queries when no phrases present", () => {
+      const queries = buildPhraseQueries(["mediterranean", "diet"]);
+      expect(queries).toContain("mediterranean AND diet");
+      expect(queries).toContain("mediterranean OR diet");
+      expect(queries).not.toContain('"');
+    });
+
+    it("handles single phrase alone", () => {
+      const queries = buildPhraseQueries(["heart rate"]);
+      expect(queries).toContain('"heart rate"');
+      expect(queries).toContain("heart rate");
+    });
   });
 });

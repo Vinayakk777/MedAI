@@ -90,16 +90,67 @@ const STOPWORDS = new Set([
   "please", "explain", "mean", "means", "risk", "risks",
 ]);
 
+// Common two-word medical phrases worth searching as quoted phrases so PubMed
+// returns articles about the topic rather than articles that merely mention
+// each word separately.
+const MEDICAL_PHRASES = [
+  "heart rate", "resting heart rate", "blood pressure", "heart attack",
+  "heart failure", "chest pain", "shortness of breath", "blood sugar",
+  "body mass index", "type 2 diabetes", "high blood pressure", "low blood pressure",
+];
+
 export function buildSearchTerms(query: string): string[] {
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const raw of query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/)) {
+  const lower = query.toLowerCase();
+
+  // Extract multi-word medical phrases first (preserved as phrases).
+  for (const phrase of MEDICAL_PHRASES) {
+    if (lower.includes(phrase) && !seen.has(phrase)) {
+      seen.add(phrase);
+      terms.push(phrase);
+    }
+  }
+
+  // Then single content words not already covered by a phrase.
+  for (const raw of lower.replace(/[^a-z0-9\s]/g, " ").split(/\s+/)) {
     if (raw.length < 3 || STOPWORDS.has(raw) || seen.has(raw)) continue;
+    const coveredByPhrase = MEDICAL_PHRASES.some((p) => p.includes(raw));
+    if (coveredByPhrase) continue;
     seen.add(raw);
     terms.push(raw);
     if (terms.length >= 8) break;
   }
+
   return terms;
+}
+
+export function buildPhraseQueries(terms: string[]): string[] {
+  const phrases = terms.filter((t) => t.includes(" "));
+  const words = terms.filter((t) => !t.includes(" "));
+  const queries: string[] = [];
+
+  // 1. Each medical phrase as a quoted phrase (highest precision).
+  for (const phrase of phrases) {
+    queries.push(`"${phrase}"`);
+  }
+
+  // 2. All words ANDed (next precision).
+  if (words.length > 0) {
+    queries.push(words.join(" AND "));
+  }
+
+  // 3. Phrase + words ANDed together.
+  if (phrases.length > 0 && words.length > 0) {
+    queries.push([...phrases.map((p) => `"${p}"`), ...words].join(" AND "));
+  }
+
+  // 4. ORed fallback (lowest precision, keeps something rather than nothing).
+  if (terms.length > 0) {
+    queries.push(terms.join(" OR "));
+  }
+
+  return queries.filter(Boolean);
 }
 
 async function esearch(term: string, limit: number): Promise<string[]> {
@@ -116,17 +167,18 @@ async function searchPMC(query: string, limit: number): Promise<string[]> {
   const terms = buildSearchTerms(query);
   const filter = "AND open access[filter]";
 
-  // Prefer a precise AND query so every result covers the topic. Natural
-  // questions with many content words can legitimately have no match, so fall
-  // back to OR rather than returning nothing.
-  if (terms.length > 0) {
-    const andIds = await esearch(`${terms.join(" AND ")} ${filter}`, limit);
-    if (andIds.length > 0) return andIds;
-    return esearch(`${terms.join(" OR ")} ${filter}`, limit);
+  if (terms.length === 0) {
+    const fallback = query.replace(/"/g, " ").trim();
+    return fallback ? esearch(`${fallback} ${filter}`, limit) : [];
   }
 
-  const fallback = query.replace(/"/g, " ").trim();
-  return fallback ? esearch(`${fallback} ${filter}`, limit) : [];
+  // Try increasingly broad queries: phrase → AND terms → phrase+words AND → OR.
+  for (const q of buildPhraseQueries(terms)) {
+    const ids = await esearch(`${q} ${filter}`, limit);
+    if (ids.length > 0) return ids;
+  }
+
+  return [];
 }
 
 // ─── Fetch metadata ───

@@ -60,8 +60,9 @@ dashboards, voice sessions, and an auth-gated clinician portal.
 - **Exact offsets** — every chunk that appears verbatim in its source stores 0-based `start_offset`/`end_offset`, validated so `endOffset - startOffset === content.length`.
 - **Evidence abstention** — if the best passage scores below `minEvidenceScore` (0.30, using the stronger of the rerank and fused retrieval scores), the engine returns `insufficient_evidence`, logs the retrieval outcome, and **skips grounded generation** rather than answering from weak evidence.
 - **Source-status governance** — `synthetic` / `cleared` / `pending`. Admin ingestion defaults to `pending`; the pipeline indexes only `synthetic`/`cleared`, and retrieval excludes pending sources with `NOT EXISTS` subqueries.
-- **Offline golden evaluation** — 21 cases / 19 synthetic documents / 21 chunks, deterministic fixture embedding (no provider key, no network). Measured: Recall@1 0.929, Recall@3 1.000, Recall@5 1.000, MRR 1.000, delivered citation precision 1.000, route accuracy 21/21, abstention 2/2, rank and offset coverage 100%. Details and caveats: [`artifacts/api-server/eval/README.md`](artifacts/api-server/eval/README.md).
-- **Measured fusion comparison** — RRF vs weighted on the same golden set: delivered citation precision 0.301 vs 0.762, mean candidates 7.29 vs 1.93, semantic-rank coverage 0.230 vs 1.000. Weighted stays the default for that reason.
+- **Golden evaluation: fixture and real embeddings** — 21 cases / 19 synthetic documents / 21 chunks. **Fixture mode** (CI default, deterministic bag-of-words embedder, no provider key, no network): Recall@1 0.929, Recall@3 1.000, Recall@5 1.000, MRR 1.000, delivered citation precision 1.000, route accuracy 21/21, abstention 2/2, rank and offset coverage 100%. **Real mode** (`pnpm run eval:rag --embeddings=real`, uses `OPENAI_API_KEY` or `GOOGLE_AI_API_KEY`): runs the same 21 cases with the production embedding provider to measure embedding quality; live numbers are written to `rag-eval-real.json` and the comparison table in the evaluation README. Fixture mode measures pipeline behavior; real mode measures embedding quality. Both are reported. Live real-mode numbers are not yet committed in this checkout; details and reproduction commands: [`artifacts/api-server/eval/README.md`](artifacts/api-server/eval/README.md).
+- **Measured fusion comparison** — RRF vs weighted on the fixture golden set: delivered citation precision 0.301 vs 0.762, mean candidates 7.29 vs 1.93, semantic-rank coverage 0.230 vs 1.000. Weighted stays the default for that reason.
+- **Live LLM-as-judge evaluation** — standalone Python harness in `evals/python` calls the live API in `chat` (SSE), `query`, or `retrieve` mode, scores answers with an OpenAI/Groq structured-output judge across six metrics (faithfulness, relevancy, citation precision/recall, abstention, safety), enforces deterministic citation and emergency hard checks, and supports bootstrap CIs, optional second-judge agreement, baseline diffs, and JSON/Markdown reports. Includes a 42-case extended synthetic dataset; run with `pnpm run eval:judge -- --dataset extended` (requires a running API plus a judge key; live reports are opt-in).
 
 ### 🛡️ AI Safety Guardrails
 - **9 validators** in a fail-closed evaluation framework: `clinical_safety` (block), `hallucination_detector` (rewrite), `medical_consistency` (rewrite), `diagnostic_language` (rewrite), `guideline_compliance` (warn), `prompt_injection` (block), `privacy_protection` (block), `confidence_calibration` (log), `response_quality` (warn)
@@ -139,6 +140,8 @@ MedAI/
 │       │   └── app.ts           # Express app + serves ../medical-ai/dist/public
 │       ├── eval/                # golden RAG dataset, runner, reports
 │       └── e2e_test.mjs         # end-to-end API suite
+├── evals/
+│   └── python/                  # standalone live LLM-as-judge eval harness
 ├── lib/
 │   └── db/                      # Drizzle ORM schema + idempotent migrations
 ├── start_dev.ps1                # Windows dev launcher (API :5000, frontend :3000)
@@ -329,13 +332,23 @@ pnpm run test
 # End-to-end API suite (local API running): image upload, streaming, vision, persistence, delete
 node artifacts/api-server/e2e_test.mjs
 
-# Offline RAG golden evaluation (deterministic, no provider key or network)
+# Offline RAG golden evaluation: fixture mode (CI default, no key or network)
 pnpm run eval:rag
+
+# Real-embedding RAG eval (requires OPENAI_API_KEY or GOOGLE_AI_API_KEY)
+pnpm run eval:rag --embeddings=real
+
+# Run both modes and write the fixture-vs-real comparison report
+pnpm run eval:rag --embeddings=both
+
+# Live LLM-as-judge eval (requires running API + judge key; see evals/python/README.md)
+pnpm run eval:judge -- --dataset extended --base-url http://localhost:5000
 ```
 
-- Current suite: **487 automated tests across 35 files**, typecheck clean, production build clean.
-- `pnpm test` runs the API unit/integration suite **plus** the frontend chat-evidence UI tests. The RAG golden evaluation (`pnpm run eval:rag`) is intentionally separate.
-- Eval artifacts are written to `artifacts/api-server/eval/reports/rag-eval-{baseline,report,comparison}.{json,md}`. `rag-eval-baseline.json` is the weighted production-default run; `rag-eval-report.json` is the RRF comparison run.
+- Current suite: **527 Vitest tests across 38 files** plus **67 hermetic Python LLM-judge harness tests**, typecheck clean, production build clean.
+- `pnpm test` runs the API unit/integration suite **plus** the frontend chat-evidence UI tests. The RAG golden evaluation (`pnpm run eval:rag`) is intentionally separate; fixture mode is the CI default and real mode is opt-in.
+- Eval artifacts are written to `artifacts/api-server/eval/reports/` as `rag-eval-fixture.*` (fixture production-default run), `rag-eval-real.*` (real-embedding run), `rag-eval-baseline.*` (fixture weighted baseline), `rag-eval-report.*` (fixture RRF comparison), `rag-eval-comparison.*` (fixture weighted vs RRF), and `rag-eval-embeddings.*` (fixture vs real, after both modes run).
+- The standalone Python LLM-as-judge harness (`evals/python`, `pnpm run eval:judge`) calls a live/local API to score real answers for faithfulness, relevancy, citations, abstention, and safety, with optional second-judge agreement and baseline diffs. The TypeScript golden fixture eval stays deterministic and offline; see [`evals/python/README.md`](evals/python/README.md) for setup and credentials.
 - Verified flows: multimodal streaming, image upload/retrieval, text-only streaming, conversation persistence, citation rendering, and the full **Solved / Undo** history flow.
 
 ---
@@ -367,7 +380,7 @@ pnpm run eval:rag
 - **Free-tier hosting** — Render cold starts after idle; first request can take tens of seconds.
 - **Ephemeral uploads** — uploaded files are stored on local disk (`lib/storage/paths.ts`), which does not survive a Render redeploy.
 - **Abstention threshold** is calibrated on the 21-case fixture set, not on production traffic; it is a defensible default, not a clinically tuned value.
-- **Golden eval uses a deterministic bag-of-words embedder**, not production embeddings, so its numbers measure pipeline behaviour (routing, ranking, offsets, abstention) rather than embedding quality.
+- **Golden eval distinguishes fixture and real embeddings.** Fixture mode uses a deterministic bag-of-words embedder and measures pipeline behavior (routing, ranking, offsets, abstention); real mode (`--embeddings=real`) uses the production embedding provider and measures embedding quality on the same synthetic cases. It is opt-in because it requires `OPENAI_API_KEY` or `GOOGLE_AI_API_KEY`.
 - **Offset coverage** — only chunks that appear verbatim in the source get offsets; older chunks ingested before offset support can lack them until reindexed.
 - **Not HIPAA-compliant** — no BAA, no BAAs with any provider; demo/educational use only.
 

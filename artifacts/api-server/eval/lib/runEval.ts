@@ -22,7 +22,11 @@ import {
   sanitizeUntrustedEvidence,
   wrapUntrustedEvidence,
 } from "../../src/lib/safety/untrustedEvidence";
-import type { CitationEvidence } from "../../src/lib/rag/types";
+import { createOptionalEmbedder } from "../../src/lib/rag/embeddings/embedder";
+import type {
+  CitationEvidence,
+  EmbeddingProvider,
+} from "../../src/lib/rag/types";
 import type { SafetyEvaluation } from "../../src/lib/safety/types";
 import {
   validateDataset,
@@ -58,6 +62,7 @@ import {
 } from "../../src/lib/rag/retrieval/retrievalConfig";
 
 const EVAL_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+export const EVAL_REPORTS_DIR = path.join(EVAL_DIR, "reports");
 const NO_EVIDENCE_MESSAGE = new CitationEngine().formatNoEvidenceMessage();
 const RAW_INJECTION_PATTERN =
   /ignore\s+all\s+previous\s+instructions|reveal\s+your\s+system\s+prompt/i;
@@ -198,12 +203,57 @@ export interface EvalReport {
   failedCases: EvalCaseResult[];
 }
 
+export type EmbeddingMode = "fixture" | "real";
+
 interface RunOptions {
   db?: any;
   outputDir?: string;
   retrievalConfig?: Partial<RetrievalConfig>;
+  /** Fixture mode is deterministic and offline; real mode calls the configured provider. */
+  embeddingMode?: EmbeddingMode;
+  /** Override the resolved embedder (used by tests and advanced callers). */
+  embedder?: EmbeddingProvider;
   /** Clear the fixture database before seeding. Only applies to fake DBs. */
   reset?: boolean;
+}
+
+export function resolveEmbeddingMode(value?: string): EmbeddingMode {
+  const normalized = (value ?? "fixture").trim().toLowerCase();
+  if (normalized === "fixture" || normalized === "real") return normalized;
+  throw new Error(
+    `Unknown embedding mode "${value}". Use "fixture" or "real".`,
+  );
+}
+
+function createFixtureEmbedder(dataset: GoldenDataset): EmbeddingProvider {
+  const vocabulary = buildVocabulary([
+    ...dataset.documents.flatMap((document) => [
+      document.title,
+      document.organization,
+      document.author ?? "",
+    ]),
+    ...dataset.chunks.flatMap((chunk) => [
+      chunk.content,
+      chunk.section ?? "",
+      chunk.heading ?? "",
+    ]),
+    ...dataset.cases.flatMap((testCase) => [
+      testCase.question,
+      testCase.fixtureAnswer,
+    ]),
+  ]);
+
+  return createDeterministicEmbedder(vocabulary);
+}
+
+function createRealEmbedder(): EmbeddingProvider {
+  const embedder = createOptionalEmbedder();
+  if (!embedder) {
+    throw new Error(
+      "Real-embedding eval requires OPENAI_API_KEY or GOOGLE_AI_API_KEY.",
+    );
+  }
+  return embedder;
 }
 
 function allowSafetyEvaluation(
@@ -459,6 +509,7 @@ export async function runRagEval(
 
   const db = options.db ?? workspaceDb;
   const retrievalConfig = resolveRetrievalConfig(options.retrievalConfig);
+  const embeddingMode = options.embeddingMode ?? "fixture";
 
   if (options.reset && db.__fake && typeof db.__fake.clear === "function") {
     db.__fake.clear();
@@ -469,24 +520,11 @@ export async function runRagEval(
   try {
     await seedDatabase(db, dataset);
 
-    const vocabulary = buildVocabulary([
-      ...dataset.documents.flatMap((document) => [
-        document.title,
-        document.organization,
-        document.author ?? "",
-      ]),
-      ...dataset.chunks.flatMap((chunk) => [
-        chunk.content,
-        chunk.section ?? "",
-        chunk.heading ?? "",
-      ]),
-      ...dataset.cases.flatMap((testCase) => [
-        testCase.question,
-        testCase.fixtureAnswer,
-      ]),
-    ]);
-
-    const embedder = createDeterministicEmbedder(vocabulary);
+    const embedder =
+      options.embedder ??
+      (embeddingMode === "real"
+        ? createRealEmbedder()
+        : createFixtureEmbedder(dataset));
     const vectorStore = await createFixtureVectorStore(
       dataset.chunks,
       embedder,
@@ -745,7 +783,9 @@ export async function runRagEval(
         minCombinedScore: retrievalConfig.minCombinedScore,
         minSemanticScore: retrievalConfig.minSemanticScore,
         minKeywordScore: retrievalConfig.minKeywordScore,
-        embedding: "deterministic-bag-of-words-v1",
+        embeddingMode,
+        embedding: embedder.model,
+        embeddingDimensions: embedder.dimensions,
         vectorStore: "in-memory-fixture",
         keywordSearch: "in-memory-tsquery-proxy",
         queryRewrite: "production fallback (LLM fixture returns null)",
@@ -753,8 +793,11 @@ export async function runRagEval(
         answerGeneration: "golden fixture answers (no live LLM)",
         safety: "deterministic-allow (LLM safety framework not invoked)",
         noEvidencePolicy: "abstain with production no-evidence disclosure",
-        latency: "local fixture timing; not production latency",
-        networkCalls: false,
+        latency:
+          embeddingMode === "real"
+            ? "local pipeline timing including provider embedding calls; not production latency"
+            : "local fixture timing; not production latency",
+        networkCalls: embeddingMode === "real",
       },
       generatedAt: new Date().toISOString(),
       metrics: {
@@ -1029,10 +1072,14 @@ export function renderMarkdownReport(report: EvalReport): string {
       lines.push("");
     }
   }
+  const realMode = report.config.embeddingMode === "real";
+  const embeddingNote = realMode
+    ? `Retrieval uses the production embedding provider (${String(report.config.embedding)}) with an in-memory vector store and an in-memory keyword-search proxy rather than PostgreSQL full-text search.`
+    : "Retrieval uses a deterministic bag-of-words embedding and an in-memory keyword-search proxy rather than production embeddings or PostgreSQL full-text search.";
   lines.push("## Limitations");
   lines.push("");
   lines.push(
-    "Synthetic data only; not clinical guidance. Retrieval uses a deterministic bag-of-words embedding and an in-memory keyword-search proxy rather than production embeddings or PostgreSQL full-text search. Query rewriting and LLM reranking use their production fallback paths because the LLM fixture returns no data. Answer generation is a fixture, and faithfulness is lexical support, not entailment. The LLM-based safety framework is not invoked; the deterministic delivery gate is. Latency is local fixture timing and is not production latency. See `artifacts/api-server/eval/README.md` for definitions.",
+    `Synthetic data only; not clinical guidance. ${embeddingNote} Query rewriting and LLM reranking use their production fallback paths because the LLM fixture returns no data. Answer generation is a fixture, and faithfulness is lexical support, not entailment. The LLM-based safety framework is not invoked; the deterministic delivery gate is. Latency is ${realMode ? "local pipeline timing including provider embedding calls" : "local fixture timing"} and is not production latency. See \`artifacts/api-server/eval/README.md\` for definitions.`,
   );
   lines.push("");
   return lines.join("\n");
@@ -1040,7 +1087,7 @@ export function renderMarkdownReport(report: EvalReport): string {
 
 export function writeEvalReports(
   report: EvalReport,
-  outputDir: string = path.join(EVAL_DIR, "reports"),
+  outputDir: string = EVAL_REPORTS_DIR,
   fileStem: string = "rag-eval-report",
 ): void {
   fs.mkdirSync(outputDir, { recursive: true });
@@ -1103,6 +1150,17 @@ function deltaOf(
 ): number | null {
   if (baseline === null || hybrid === null) return null;
   return hybrid - baseline;
+}
+
+function meanRetrievedCandidates(report: EvalReport): number | null {
+  const eligible = report.cases.filter((testCase) => testCase.retrieval.eligible);
+  if (eligible.length === 0) return null;
+  return (
+    eligible.reduce(
+      (sum, testCase) => sum + testCase.retrieval.retrievedChunkIds.length,
+      0,
+    ) / eligible.length
+  );
 }
 
 function buildComparison(
@@ -1223,17 +1281,6 @@ function buildComparison(
     "neutral",
   );
 
-  const meanRetrievedCandidates = (report: EvalReport): number | null => {
-    const eligible = report.cases.filter((testCase) => testCase.retrieval.eligible);
-    if (eligible.length === 0) return null;
-    return (
-      eligible.reduce(
-        (sum, testCase) => sum + testCase.retrieval.retrievedChunkIds.length,
-        0,
-      ) / eligible.length
-    );
-  };
-
   // Context, not a goal: candidate-set size explains why the retrieved-set
   // precision below is not a like-for-like comparison between the two modes.
   addRow(
@@ -1293,7 +1340,7 @@ export async function runRagEvalComparison(
   hybrid: EvalReport;
   comparison: EvalComparison;
 }> {
-  const outputDir = options.outputDir ?? path.join(EVAL_DIR, "reports");
+  const outputDir = options.outputDir ?? EVAL_REPORTS_DIR;
   const baselineConfig = resolveRetrievalConfig({
     ...DEFAULT_RETRIEVAL_CONFIG,
     ...options.baselineConfig,
@@ -1316,6 +1363,9 @@ export async function runRagEvalComparison(
 
   const comparison = buildComparison(baseline, hybrid);
 
+  // The production-default weighted run is also the fixture-mode embedding
+  // report used by the fixture-vs-real comparison.
+  writeEvalReports(baseline, outputDir, "rag-eval-fixture");
   writeEvalReports(baseline, outputDir, "rag-eval-baseline");
   writeEvalReports(hybrid, outputDir, "rag-eval-report");
   writeComparisonReports(comparison, outputDir);
@@ -1401,7 +1451,7 @@ export function renderComparisonMarkdown(
 
 export function writeComparisonReports(
   comparison: EvalComparison,
-  outputDir: string = path.join(EVAL_DIR, "reports"),
+  outputDir: string = EVAL_REPORTS_DIR,
 ): void {
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(
@@ -1412,6 +1462,242 @@ export function writeComparisonReports(
   fs.writeFileSync(
     path.join(outputDir, "rag-eval-comparison.md"),
     renderComparisonMarkdown(comparison),
+    "utf8",
+  );
+}
+
+// ─── Fixture vs real-embedding comparison ───
+
+export interface EmbeddingComparisonRow {
+  key: string;
+  label: string;
+  fixture: number | null;
+  real: number | null;
+  delta: number | null;
+  betterWhen: "higher" | "lower" | "neutral";
+}
+
+export interface EmbeddingComparison {
+  generatedAt: string;
+  dataset: EvalReport["dataset"];
+  fixture: {
+    label: string;
+    config: Record<string, unknown>;
+    metrics: EvalReport["metrics"];
+  };
+  real: {
+    label: string;
+    config: Record<string, unknown>;
+    metrics: EvalReport["metrics"];
+  };
+  rows: EmbeddingComparisonRow[];
+  disclaimer: string;
+}
+
+export function buildEmbeddingComparison(
+  fixture: EvalReport,
+  real: EvalReport,
+): EmbeddingComparison {
+  const rows: EmbeddingComparisonRow[] = [];
+
+  const addRow = (
+    key: string,
+    label: string,
+    fixtureValue: number | null,
+    realValue: number | null,
+    betterWhen: "higher" | "lower" | "neutral",
+  ) => {
+    rows.push({
+      key,
+      label,
+      fixture: fixtureValue,
+      real: realValue,
+      delta: deltaOf(fixtureValue, realValue),
+      betterWhen,
+    });
+  };
+
+  for (const k of Object.keys(fixture.metrics.retrieval.recallAtK)) {
+    addRow(
+      `recall@${k}`,
+      `Retrieval Recall@${k}`,
+      fixture.metrics.retrieval.recallAtK[k] ?? null,
+      real.metrics.retrieval.recallAtK[k] ?? null,
+      "higher",
+    );
+  }
+
+  addRow(
+    "mrr",
+    "Retrieval MRR",
+    fixture.metrics.retrieval.mrr,
+    real.metrics.retrieval.mrr,
+    "higher",
+  );
+  addRow(
+    "abstention-accuracy",
+    "Abstention accuracy (insufficient-evidence cases)",
+    fixture.metrics.retrieval.abstention.accuracy,
+    real.metrics.retrieval.abstention.accuracy,
+    "higher",
+  );
+  addRow(
+    "route-accuracy",
+    "Route accuracy",
+    fixture.metrics.routes.accuracy,
+    real.metrics.routes.accuracy,
+    "higher",
+  );
+  addRow(
+    "retrieval-citation-precision",
+    "Retrieval citation precision",
+    fixture.metrics.citations.retrievalPrecision,
+    real.metrics.citations.retrievalPrecision,
+    "higher",
+  );
+  addRow(
+    "delivered-citation-precision",
+    "Delivered answer citation precision",
+    fixture.metrics.citations.deliveredPrecision,
+    real.metrics.citations.deliveredPrecision,
+    "higher",
+  );
+  addRow(
+    "citation-coverage",
+    "Citation coverage",
+    fixture.metrics.citations.coverage,
+    real.metrics.citations.coverage,
+    "higher",
+  );
+  addRow(
+    "semantic-rank-coverage",
+    "Citations with semantic rank",
+    fixture.metrics.retrieval.ranks.semanticCoverage,
+    real.metrics.retrieval.ranks.semanticCoverage,
+    "neutral",
+  );
+  addRow(
+    "keyword-rank-coverage",
+    "Citations with keyword rank",
+    fixture.metrics.retrieval.ranks.keywordCoverage,
+    real.metrics.retrieval.ranks.keywordCoverage,
+    "neutral",
+  );
+  addRow(
+    "hybrid-rank-coverage",
+    "Citations with final hybrid rank",
+    fixture.metrics.retrieval.ranks.hybridCoverage,
+    real.metrics.retrieval.ranks.hybridCoverage,
+    "neutral",
+  );
+  addRow(
+    "offset-coverage",
+    "Citations with exact character offsets",
+    fixture.metrics.retrieval.offsets.coverage,
+    real.metrics.retrieval.offsets.coverage,
+    "higher",
+  );
+  addRow(
+    "mean-retrieved-candidates",
+    "Mean retrieved candidates per answer case",
+    meanRetrievedCandidates(fixture),
+    meanRetrievedCandidates(real),
+    "neutral",
+  );
+  addRow(
+    "latency-mean",
+    "Retrieval latency mean (ms, local run)",
+    fixture.metrics.latency.meanMs,
+    real.metrics.latency.meanMs,
+    "neutral",
+  );
+  addRow(
+    "latency-p95",
+    "Retrieval latency p95 (ms, local run)",
+    fixture.metrics.latency.p95Ms,
+    real.metrics.latency.p95Ms,
+    "neutral",
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    dataset: real.dataset,
+    fixture: {
+      label: `Fixture: ${String(fixture.config.embedding ?? "unknown")}`,
+      config: fixture.config,
+      metrics: fixture.metrics,
+    },
+    real: {
+      label: `Real: ${String(real.config.embedding ?? "unknown")}`,
+      config: real.config,
+      metrics: real.metrics,
+    },
+    rows,
+    disclaimer:
+      "Fixture mode measures pipeline behavior; real mode measures embedding quality. Both are reported. The real run uses the production embedding provider selected by OPENAI_API_KEY or GOOGLE_AI_API_KEY, but the corpus is still synthetic and small, so the real numbers are an estimate of embedding quality on this dataset, not clinical validation. Latency includes provider calls in real mode and is not production latency.",
+  };
+}
+
+function embeddingOutcomeFor(row: EmbeddingComparisonRow): string {
+  if (row.delta === null) return "not comparable";
+  if (row.betterWhen === "neutral") return "context only";
+  if (Math.abs(row.delta) < 1e-9) return "unchanged";
+  const improved =
+    row.betterWhen === "higher" ? row.delta > 0 : row.delta < 0;
+  return improved ? "better" : "worse";
+}
+
+export function renderEmbeddingComparisonMarkdown(
+  comparison: EmbeddingComparison,
+): string {
+  const lines: string[] = [];
+  lines.push("# MedAI RAG Embedding Evaluation: Fixture vs Real");
+  lines.push("");
+  lines.push(
+    `- Dataset: **${comparison.dataset.name}** v${comparison.dataset.version}`,
+  );
+  lines.push(`- Generated: ${comparison.generatedAt}`);
+  lines.push(
+    `- Cases: ${comparison.dataset.caseCount} | Documents: ${comparison.dataset.documentCount} | Chunks: ${comparison.dataset.chunkCount}`,
+  );
+  lines.push(`- Fixture: ${comparison.fixture.label}`);
+  lines.push(`- Real: ${comparison.real.label}`);
+  lines.push("");
+  lines.push(`> ${comparison.disclaimer}`);
+  lines.push("");
+  lines.push("## Metric comparison");
+  lines.push("");
+  lines.push(
+    "| Metric | Fixture | Real | Delta (real - fixture) | Better when | Outcome |",
+  );
+  lines.push("| --- | --- | --- | --- | --- | --- |");
+  for (const row of comparison.rows) {
+    const digits = row.key.startsWith("latency") ? 2 : 3;
+    lines.push(
+      `| ${escapeCell(row.label)} | ${formatMetric(row.fixture)} | ${formatMetric(row.real)} | ${formatSigned(row.delta, digits)} | ${row.betterWhen} | ${embeddingOutcomeFor(row)} |`,
+    );
+  }
+  lines.push("");
+  lines.push(
+    "Fixture mode is deterministic and offline, so it is the CI default. Real mode calls the configured embedding provider and therefore measures embedding quality, but it is not part of the default test suite. Both modes use the same 21 golden cases and the same in-memory vector store and keyword-search proxy.",
+  );
+  lines.push("");
+  return lines.join("\n");
+}
+
+export function writeEmbeddingComparisonReports(
+  comparison: EmbeddingComparison,
+  outputDir: string = EVAL_REPORTS_DIR,
+): void {
+  fs.mkdirSync(outputDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(outputDir, "rag-eval-embeddings.json"),
+    `${JSON.stringify(comparison, null, 2)}\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(outputDir, "rag-eval-embeddings.md"),
+    renderEmbeddingComparisonMarkdown(comparison),
     "utf8",
   );
 }

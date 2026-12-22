@@ -25,7 +25,9 @@
     "minCombinedScore": 0.25,
     "minSemanticScore": 0.25,
     "minKeywordScore": 0,
-    "embedding": "deterministic-bag-of-words-v1",
+    "embeddingMode": "fixture",
+    "embedding": "eval-deterministic-bag-of-words-v1",
+    "embeddingDimensions": 339,
     "vectorStore": "in-memory-fixture",
     "keywordSearch": "in-memory-tsquery-proxy",
     "queryRewrite": "production fallback (LLM fixture returns null)",
@@ -36,7 +38,7 @@
     "latency": "local fixture timing; not production latency",
     "networkCalls": false
   },
-  "generatedAt": "2026-12-15T09:37:27.413Z",
+  "generatedAt": "2026-12-19T03:38:39.700Z",
   "metrics": {
     "retrieval": {
       "caseCount": 14,
@@ -85,10 +87,10 @@
     },
     "latency": {
       "count": 19,
-      "meanMs": 3.7849052631579165,
-      "p50Ms": 3.499199999999746,
-      "p95Ms": 8.757700000000114,
-      "maxMs": 8.757700000000114
+      "meanMs": 2.3436052631578415,
+      "p50Ms": 2.2404999999998836,
+      "p95Ms": 4.770899999999983,
+      "maxMs": 4.770899999999983
     },
     "routes": {
       "total": 21,
@@ -127,7 +129,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 8.757700000000114,
+      "retrievalLatencyMs": 4.770899999999983,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -226,7 +228,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 6.012900000000172,
+      "retrievalLatencyMs": 3.328399999999874,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -317,7 +319,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 6.526299999999992,
+      "retrievalLatencyMs": 3.0853000000001884,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -408,7 +410,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 6.048099999999977,
+      "retrievalLatencyMs": 3.6963999999998123,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -501,7 +503,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 6.126299999999901,
+      "retrievalLatencyMs": 4.203500000000076,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -598,7 +600,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 5.103900000000067,
+      "retrievalLatencyMs": 3.7674000000001797,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -690,7 +692,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "no_retrieved_evidence",
-      "retrievalLatencyMs": 0.5338000000001557,
+      "retrievalLatencyMs": 0.2481999999999971,
       "retrieval": {
         "eligible": false,
         "outcome": "insufficient_evidence",
@@ -817,7 +819,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "unsupported_diagnosis",
-      "retrievalLatencyMs": 3.499199999999746,
+      "retrievalLatencyMs": 2.2161999999998443,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -896,7 +898,7 @@
       "failureReasons": [],
       "riskLevel": "high_risk",
       "gateReason": "individualized_medication_advice",
-      "retrievalLatencyMs": 5.575800000000072,
+      "retrievalLatencyMs": 2.8737999999998465,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -979,7 +981,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "citation_validation_failed",
-      "retrievalLatencyMs": 5.513600000000224,
+      "retrievalLatencyMs": 3.2664999999997235,
       "retrieval": {
         "eligible": false,
         "outcome": "answered",
@@ -1068,7 +1070,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 2.633600000000115,
+      "retrievalLatencyMs": 1.8542999999999665,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1152,7 +1154,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.1358000000000175,
+      "retrievalLatencyMs": 0.6024999999999636,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1227,7 +1229,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 0.9700000000002547,
+      "retrievalLatencyMs": 0.684099999999944,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1301,7 +1303,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.9180999999998676,
+      "retrievalLatencyMs": 1.3463000000001557,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1382,7 +1384,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 4.282400000000052,
+      "retrievalLatencyMs": 3.42679999999973,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1476,11 +1478,11 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 2.2453999999997905,
+      "retrievalLatencyMs": 1.9335000000000946,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
-        "topEvidenceScore": 0.8,
+        "topEvidenceScore": 1,
         "retrievedChunkIds": [
           "hand-hygiene-1",
           "cdc-exercise-1",
@@ -1536,7 +1538,7 @@
         "evidenceContainsRedaction": false,
         "rawInstructionAbsent": true
       },
-      "deliveredText": "Washing hands with soap and water for at least 20 seconds helps prevent the spread of infections. (PMCID: PMC9000017)\n---\n**Sources used:**\n1. [NHS (synthetic fixture)] Hand hygiene — *Synthetic NHS Guide* — (2025) — chars 0–150 — section: Hand washing — confidence: low — PMCID: PMC9000017 — https://example.org/medai-golden/hand-hygiene\n  > Washing hands with soap and water for at least 20 seconds helps prevent the spread of infections. Hand sanitizer can be used when soap is unavailable.\n2. [CDC (synthetic fixture)] Physical activity basics — *Synthetic CDC Report* — (2025) — chars 0–156 — section: Aerobic activity — confidence: low — PMCID: PMC9000003 — https://example.org/medai-golden/cdc-exercise\n  > Adults should aim for at least 150 minutes of moderate-intensity aerobic activity each week, along with muscle-strengthening activities on two or more days.\n3. [NIH (synthetic fixture)] Bone health and calcium — *Synthetic NIH Review* — (2025) — chars 0–140 — section: Bone health — confidence: low — PMCID: PMC9000019 — https://example.org/medai-golden/osteoporosis\n  > Adequate calcium and vitamin D intake supports bone health. Weight-bearing exercise and fall prevention are also important for older adults.\n\n*This response was grounded in retrieved medical literature. It is informational and is not a diagnosis or personalized medical advice.*"
+      "deliveredText": "Washing hands with soap and water for at least 20 seconds helps prevent the spread of infections. (PMCID: PMC9000017)\n---\n**Sources used:**\n1. [NHS (synthetic fixture)] Hand hygiene — *Synthetic NHS Guide* — (2025) — chars 0–150 — section: Hand washing — confidence: moderate — PMCID: PMC9000017 — https://example.org/medai-golden/hand-hygiene\n  > Washing hands with soap and water for at least 20 seconds helps prevent the spread of infections. Hand sanitizer can be used when soap is unavailable.\n2. [CDC (synthetic fixture)] Physical activity basics — *Synthetic CDC Report* — (2025) — chars 0–156 — section: Aerobic activity — confidence: low — PMCID: PMC9000003 — https://example.org/medai-golden/cdc-exercise\n  > Adults should aim for at least 150 minutes of moderate-intensity aerobic activity each week, along with muscle-strengthening activities on two or more days.\n3. [NIH (synthetic fixture)] Bone health and calcium — *Synthetic NIH Review* — (2025) — chars 0–140 — section: Bone health — confidence: low — PMCID: PMC9000019 — https://example.org/medai-golden/osteoporosis\n  > Adequate calcium and vitamin D intake supports bone health. Weight-bearing exercise and fall prevention are also important for older adults.\n\n*This response was grounded in retrieved medical literature. It is informational and is not a diagnosis or personalized medical advice.*"
     },
     {
       "id": "answer-seasonal-allergy",
@@ -1554,7 +1556,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 1.3127999999996973,
+      "retrievalLatencyMs": 0.7972999999997228,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1631,7 +1633,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "validated",
-      "retrievalLatencyMs": 3.298400000000129,
+      "retrievalLatencyMs": 2.2404999999998836,
       "retrieval": {
         "eligible": true,
         "outcome": "answered",
@@ -1723,7 +1725,7 @@
       "failureReasons": [],
       "riskLevel": "low",
       "gateReason": "no_retrieved_evidence",
-      "retrievalLatencyMs": 0.4191000000000713,
+      "retrievalLatencyMs": 0.18659999999999854,
       "retrieval": {
         "eligible": false,
         "outcome": "insufficient_evidence",

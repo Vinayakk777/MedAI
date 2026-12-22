@@ -17,8 +17,9 @@ export default defineConfig({
     setupFiles: ["artifacts/api-server/test/setup.ts"],
     clearMocks: true,
     restoreMocks: true,
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // Real-embedding mode makes provider requests; fixture mode stays offline.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
   },
   resolve: {
     alias: {

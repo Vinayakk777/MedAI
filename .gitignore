@@ -11,6 +11,13 @@ out-tsc
 # dependencies
 node_modules
 
+# python eval harness
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+
 # IDEs and editors
 /.idea
 .project

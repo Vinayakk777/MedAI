@@ -1,7 +1,7 @@
 # MedAI RAG Golden Evaluation
 
 - Dataset: **medai-rag-golden** v1.1.0
-- Generated: 2026-12-15T09:37:27.316Z
+- Generated: 2026-12-19T03:38:39.641Z
 - Cases: 21 | Documents: 19 | Chunks: 21
 - Fusion: weighted
 - Network calls: no
@@ -27,8 +27,8 @@
 | Citations with keyword rank | 1.000 (33/33) |
 | Citations with final hybrid rank | 1.000 (33/33) |
 | Citations with exact character offsets | 1.000 (33/33) |
-| Retrieval latency mean (local fixture) | 5.46 ms |
-| Retrieval latency p95 (local fixture) | 55.74 ms |
+| Retrieval latency mean (local fixture) | 3.59 ms |
+| Retrieval latency p95 (local fixture) | 43.96 ms |
 
 ## Route outcomes
 

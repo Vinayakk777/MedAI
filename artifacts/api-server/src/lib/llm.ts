@@ -14,6 +14,8 @@ interface StreamChatParams {
   callbacks: StreamCallbacks;
 }
 
+export type ReasoningEffort = "low" | "medium" | "high";
+
 interface GenerateParams {
   systemPrompt: string;
   userContent: string;
@@ -21,6 +23,8 @@ interface GenerateParams {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Optional provider reasoning-effort hint (GPT-OSS models on Groq). */
+  reasoningEffort?: ReasoningEffort;
 }
 
 interface GenerateResult<T> {
@@ -51,6 +55,8 @@ export interface StructuredGenerationParams {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Optional provider reasoning-effort hint (GPT-OSS models on Groq). */
+  reasoningEffort?: ReasoningEffort;
   /**
    * Receives a coarse description of a provider failure for server-side
    * diagnostics. Kept out of the result object so raw provider messages can
@@ -110,11 +116,23 @@ export function getModelConfig(): ModelConfig {
   };
 }
 
+function isUnsupportedReasoningEffort(err: unknown): boolean {
+  if (!isRecord(err)) return false;
+  const status = typeof err.status === "number" ? err.status : undefined;
+  if (status !== 400 && status !== 422) return false;
+  const message = `${typeof err.message === "string" ? err.message : ""} ${
+    typeof err.code === "string" ? err.code : ""
+  }`;
+  return /reasoning_effort|reasoning effort|unsupported.*param|unknown.*param|unrecognized.*request/i.test(
+    message,
+  );
+}
+
 async function generateJSON<T>(params: GenerateParams): Promise<GenerateResult<T>> {
   const client = getClient();
   const model = resolveModel(params.model, getModelConfig().jsonModel);
-  try {
-    const result = await client.chat.completions.create(
+  const create = (reasoningEffort?: ReasoningEffort) =>
+    client.chat.completions.create(
       {
         model,
         messages: [
@@ -124,9 +142,23 @@ async function generateJSON<T>(params: GenerateParams): Promise<GenerateResult<T
         response_format: { type: "json_object" },
         temperature: params.temperature ?? 0.3,
         max_tokens: params.maxTokens ?? 2048,
-      },
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+      } as any,
       { signal: params.signal },
     );
+  try {
+    let result;
+    try {
+      result = await create(params.reasoningEffort);
+    } catch (err) {
+      // Older endpoints/models reject the reasoning hint; retry without it so a
+      // latency optimisation can never take generation down.
+      if (params.reasoningEffort && isUnsupportedReasoningEffort(err)) {
+        result = await create(undefined);
+      } else {
+        throw err;
+      }
+    }
     const raw = result.choices[0]?.message?.content;
     const usage = result.usage
       ? {

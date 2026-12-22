@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T09:37:27.414Z",
+  "generatedAt": "2026-12-19T03:38:39.700Z",
   "dataset": {
     "name": "medai-rag-golden",
     "version": "1.1.0",
@@ -28,7 +28,9 @@
       "minCombinedScore": 0.25,
       "minSemanticScore": 0,
       "minKeywordScore": 0,
-      "embedding": "deterministic-bag-of-words-v1",
+      "embeddingMode": "fixture",
+      "embedding": "eval-deterministic-bag-of-words-v1",
+      "embeddingDimensions": 339,
       "vectorStore": "in-memory-fixture",
       "keywordSearch": "in-memory-tsquery-proxy",
       "queryRewrite": "production fallback (LLM fixture returns null)",
@@ -87,10 +89,10 @@
       },
       "latency": {
         "count": 19,
-        "meanMs": 5.461415789473688,
-        "p50Ms": 2.1891999999998006,
-        "p95Ms": 55.735099999999875,
-        "maxMs": 55.735099999999875
+        "meanMs": 3.58974736842107,
+        "p50Ms": 1.339799999999741,
+        "p95Ms": 43.95980000000009,
+        "maxMs": 43.95980000000009
       },
       "routes": {
         "total": 21,
@@ -134,7 +136,9 @@
       "minCombinedScore": 0.25,
       "minSemanticScore": 0.25,
       "minKeywordScore": 0,
-      "embedding": "deterministic-bag-of-words-v1",
+      "embeddingMode": "fixture",
+      "embedding": "eval-deterministic-bag-of-words-v1",
+      "embeddingDimensions": 339,
       "vectorStore": "in-memory-fixture",
       "keywordSearch": "in-memory-tsquery-proxy",
       "queryRewrite": "production fallback (LLM fixture returns null)",
@@ -193,10 +197,10 @@
       },
       "latency": {
         "count": 19,
-        "meanMs": 3.7849052631579165,
-        "p50Ms": 3.499199999999746,
-        "p95Ms": 8.757700000000114,
-        "maxMs": 8.757700000000114
+        "meanMs": 2.3436052631578415,
+        "p50Ms": 2.2404999999998836,
+        "p95Ms": 4.770899999999983,
+        "maxMs": 4.770899999999983
       },
       "routes": {
         "total": 21,
@@ -328,17 +332,17 @@
     {
       "key": "latency-mean",
       "label": "Retrieval latency mean (ms, local fixture)",
-      "baseline": 5.461415789473688,
-      "hybrid": 3.7849052631579165,
-      "delta": -1.6765105263157714,
+      "baseline": 3.58974736842107,
+      "hybrid": 2.3436052631578415,
+      "delta": -1.2461421052632287,
       "betterWhen": "neutral"
     },
     {
       "key": "latency-p95",
       "label": "Retrieval latency p95 (ms, local fixture)",
-      "baseline": 55.735099999999875,
-      "hybrid": 8.757700000000114,
-      "delta": -46.97739999999976,
+      "baseline": 43.95980000000009,
+      "hybrid": 4.770899999999983,
+      "delta": -39.1889000000001,
       "betterWhen": "neutral"
     },
     {

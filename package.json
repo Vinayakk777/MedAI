@@ -9,7 +9,10 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "eval:rag": "vitest run --config vitest.eval.config.ts --reporter=verbose"
+    "eval:rag": "node scripts/rag-eval.mjs",
+    "eval:rag:real": "node scripts/rag-eval.mjs --embeddings=real",
+    "eval:rag:both": "node scripts/rag-eval.mjs --embeddings=both",
+    "eval:judge": "python evals/python/run_eval.py"
   },
   "private": true,
   "devDependencies": {

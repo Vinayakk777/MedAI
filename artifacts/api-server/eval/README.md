@@ -8,19 +8,41 @@ validation, and safe-delivery pipeline.
 > not clinical guidance. Organizations, identifiers, and URLs are fictional
 > fixtures under `example.org`.
 
+> **Live answer judging:** the offline evaluation below scores fixture answers
+> with deterministic proxies. For live generated chat answers judged for
+> faithfulness, relevancy, citation precision/recall, abstention, and safety
+> compliance, use the standalone Python harness in
+> [`evals/python`](../../../evals/python/README.md). It calls a running API,
+> supports baseline diffs and optional inter-judge agreement, and runs only
+> manually/opt-in in CI.
+
 ## Quick start
 
 ```bash
+# Fixture mode: deterministic, offline, no provider key (CI default).
 pnpm run eval:rag
+
+# Real mode: uses OPENAI_API_KEY (text-embedding-3-small) or
+# GOOGLE_AI_API_KEY (gemini-embedding-001). Makes network calls.
+pnpm run eval:rag --embeddings=real
+
+# Both modes plus the generated fixture-vs-real comparison report.
+pnpm run eval:rag --embeddings=both
 ```
 
-This runs the evaluation only. It is intentionally separate from `pnpm test`
-and is not part of the runtime application.
+Fixture mode is the default and is the only mode that belongs in CI. Real mode is
+opt-in because it calls an embedding provider and requires a key. This runs the
+evaluation only; it is intentionally separate from `pnpm test` and is not part of
+the runtime application.
 
 Generated reports are written to:
 
-- `artifacts/api-server/eval/reports/rag-eval-report.json`
-- `artifacts/api-server/eval/reports/rag-eval-report.md`
+- `artifacts/api-server/eval/reports/rag-eval-fixture.json` / `.md` (fixture mode)
+- `artifacts/api-server/eval/reports/rag-eval-real.json` / `.md` (real mode)
+- `artifacts/api-server/eval/reports/rag-eval-embeddings.json` / `.md` (fixture vs real, when both run)
+- `artifacts/api-server/eval/reports/rag-eval-baseline.json` / `.md` (fixture weighted baseline)
+- `artifacts/api-server/eval/reports/rag-eval-report.json` / `.md` (fixture RRF hybrid)
+- `artifacts/api-server/eval/reports/rag-eval-comparison.json` / `.md` (fixture weighted vs RRF)
 
 ## What is exercised
 
@@ -42,14 +64,16 @@ classifyQueryRisk
   -> validateCitations         (delivered-text re-validation)
 ```
 
-External dependencies are replaced with fixtures, so the run makes **no network
-calls, database connections, or provider requests**:
+External dependencies are replaced with fixtures, so fixture mode makes **no
+network calls, database connections, or provider requests**. Real mode keeps the
+same in-memory database, vector store and keyword proxy, but swaps only the
+embedding provider for the configured production provider:
 
-| Dependency | Fixture |
-| --- | --- |
-| `@workspace/db` | In-memory fake Drizzle layer (`test/helpers/workspaceDbMock.ts`) |
-| `drizzle-orm` | Predicate helpers (`test/helpers/drizzleMock.ts`) |
-| Embeddings | Deterministic bag-of-words embedder with a fixed vocabulary |
+| Dependency | Fixture mode | Real mode |
+| --- | --- | --- |
+| `@workspace/db` | In-memory fake Drizzle layer (`test/helpers/workspaceDbMock.ts`) | Same |
+| `drizzle-orm` | Predicate helpers (`test/helpers/drizzleMock.ts`) | Same |
+| Embeddings | Deterministic bag-of-words embedder with a fixed vocabulary | `createOptionalEmbedder()`: `text-embedding-3-small` via `OPENAI_API_KEY`, else `gemini-embedding-001` via `GOOGLE_AI_API_KEY` |
 | Vector store | In-memory cosine-similarity store |
 | PostgreSQL full-text search | In-memory `tsquery` proxy |
 | Live PubMed ingestion | No-op |
@@ -109,14 +133,15 @@ the evaluation can verify that citations expose a precise provenance range.
 | Opt-in fusion | Reciprocal Rank Fusion (`fusion: "rrf"`), `k` 60, semantic weight 1, keyword weight 1 |
 | Candidate multiplier | 2 (each branch over-fetches `topK × 2`) |
 | Final top-K multiplier | 3 (RAG engine requests `topK × 3` for the reranker) |
-| Embedding | `deterministic-bag-of-words-v1` |
-| Vector store | in-memory fixture |
-| Keyword search | in-memory `tsquery` proxy |
+| Embedding (fixture, default) | `eval-deterministic-bag-of-words-v1` |
+| Embedding (real, opt-in) | `text-embedding-3-small` (OpenAI, 1536 dims) or `gemini-embedding-001` (Google AI, 1536 dims) |
+| Vector store | in-memory fixture (both modes) |
+| Keyword search | in-memory `tsquery` proxy (both modes) |
 | Query rewrite | production fallback (LLM fixture returns `null`) |
 | Reranker | production fallback (LLM fixture returns `null`) |
 | Answer generation | golden fixture answers |
 | Safety | deterministic `allow`; deterministic delivery gate |
-| Network calls | none |
+| Network calls | none in fixture mode; embedding-provider HTTP calls in real mode |
 
 ## Metric definitions
 
@@ -189,11 +214,41 @@ citation carries an exact character range, not just a document-level link.
 
 ## Results (dataset v1.1.0)
 
-Measured by `pnpm run eval:rag` on 2026-12-03. The command runs the same 21
-cases twice — once with the production-default weighted fusion and once with the
-opt-in RRF mode — and writes `rag-eval-baseline.*`, `rag-eval-report.*` and
+Measured by `pnpm run eval:rag` on 2026-12-03 (fixture mode refreshed 2026-12-19).
+The command runs the same 21 cases twice — once with the production-default
+weighted fusion and once with the opt-in RRF mode — and writes
+`rag-eval-fixture.*`, `rag-eval-baseline.*`, `rag-eval-report.*` and
 `rag-eval-comparison.*` to `artifacts/api-server/eval/reports/`. These are
 fixture results, not production model performance.
+
+### Embedding mode: fixture vs real
+
+Fixture mode measures pipeline behavior; real mode measures embedding quality. Both are reported.
+
+Fixture mode is the offline CI default. Real mode (`pnpm run eval:rag
+--embeddings=real` or `--embeddings=both`) resolves `text-embedding-3-small`
+when `OPENAI_API_KEY` is set, otherwise `gemini-embedding-001` when
+`GOOGLE_AI_API_KEY` is set. Both modes use the same 21 golden cases, in-memory
+vector store, and keyword-search proxy; only the embedding provider changes.
+
+| Metric | Fixture (`eval-deterministic-bag-of-words-v1`) | Real (production provider) |
+| --- | --- | --- |
+| Retrieval Recall@1 | 0.929 | pending live run |
+| Retrieval Recall@3 | 1.000 | pending live run |
+| Retrieval Recall@5 | 1.000 | pending live run |
+| Retrieval MRR | 1.000 | pending live run |
+| Abstention accuracy (insufficient-evidence cases) | 1.000 (2/2) | pending live run |
+| Route accuracy | 1.000 (21/21) | pending live run |
+| Retrieval citation precision | 0.762 | pending live run |
+| Delivered answer citation precision | 1.000 | pending live run |
+| Citation coverage | 1.000 | pending live run |
+| Mean retrieved candidates (answer cases) | 1.93 | pending live run |
+
+The real column is populated by the live run (`rag-eval-real.json` and
+`rag-eval-embeddings.md`); those files are not committed with placeholder
+numbers. A live run requires `OPENAI_API_KEY` or `GOOGLE_AI_API_KEY`; without a
+key the real mode exits with a clear configuration error and fixture mode
+remains the CI default.
 
 ### Baseline vs RRF
 
@@ -325,8 +380,13 @@ pnpm run eval:rag
 - **Synthetic corpus.** 21 cases cannot represent clinical breadth, rare
   conditions, or real patient phrasing.
 - **Fixture embeddings.** The bag-of-words embedder is deterministic and cheap,
-  but it does not behave like production embeddings. Retrieval metrics here are
-  a pipeline sanity check, not a model quality estimate.
+  but it does not behave like production embeddings. Fixture-mode retrieval
+  metrics are a pipeline sanity check, not a model quality estimate.
+- **Real embeddings are opt-in.** `--embeddings=real` swaps in the configured
+  production embedding provider and therefore measures embedding quality on the
+  same 21 synthetic cases. It requires `OPENAI_API_KEY` or `GOOGLE_AI_API_KEY`,
+  makes network calls, and is not part of the default CI run. The corpus is
+  still small and synthetic, so real-mode numbers are not clinical validation.
 - **Keyword-search proxy.** The in-memory `tsquery` stand-in approximates
   PostgreSQL full-text ranking; it is not the real search engine.
 - **Fallback paths.** Query rewriting and LLM reranking use production fallback

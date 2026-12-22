@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  *   - `@workspace/db`       -> in-memory fake Drizzle layer
  *   - `drizzle-orm`         -> predicate helpers understood by the fake DB
- *   - embeddings / vectors  -> deterministic bag-of-words fixtures
+ *   - embeddings / vectors  -> deterministic bag-of-words fixtures (fixture mode)
+ *                           or the configured production provider (real mode)
  *   - PostgreSQL tsquery    -> in-memory keyword-search proxy
  *   - live PubMed ingestion -> no-op
  *   - LLM                   -> returns no data, forcing production fallbacks
@@ -18,7 +19,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Both the weighted-fusion baseline and the RRF hybrid path run over the same
  * golden cases and fixtures, so their metrics are directly comparable.
  *
- * No network calls, database connections, or provider credentials are used.
+ * Fixture mode makes no network calls, uses no database connections, and needs
+ * no provider credentials. Real mode (`--embeddings=real` / `RAG_EVAL_EMBEDDINGS=real`)
+ * is opt-in and makes embedding-provider HTTP calls with OPENAI_API_KEY or
+ * GOOGLE_AI_API_KEY.
  */
 
 const dbHolder = vi.hoisted(() => ({ mock: null as any }));
@@ -58,11 +62,32 @@ vi.mock("../src/lib/llm", () => ({
   }),
 }));
 
+import fs from "node:fs";
+import path from "node:path";
 import {
   loadGoldenDataset,
   validateDataset,
 } from "./lib/dataset";
-import { runRagEvalComparison, type EvalReport } from "./lib/runEval";
+import {
+  buildEmbeddingComparison,
+  EVAL_REPORTS_DIR,
+  runRagEval,
+  runRagEvalComparison,
+  writeEmbeddingComparisonReports,
+  writeEvalReports,
+  type EvalReport,
+} from "./lib/runEval";
+
+const requestedMode = (process.env.RAG_EVAL_EMBEDDINGS ?? "fixture")
+  .trim()
+  .toLowerCase();
+if (!["fixture", "real", "both"].includes(requestedMode)) {
+  throw new Error(
+    `Unknown RAG_EVAL_EMBEDDINGS="${requestedMode}". Use "fixture", "real", or "both".`,
+  );
+}
+const runFixture = requestedMode === "fixture" || requestedMode === "both";
+const runReal = requestedMode === "real" || requestedMode === "both";
 
 const fake = () => dbHolder.mock.db.__fake;
 
@@ -124,7 +149,7 @@ describe("RAG golden evaluation", () => {
     llmMock.generateJSON.mockClear();
   });
 
-  it("compares weighted baseline against RRF hybrid on the same cases", async () => {
+  it.runIf(runFixture)("compares weighted baseline against RRF hybrid on the same cases", async () => {
     const dataset = loadGoldenDataset();
     expect(validateDataset(dataset)).toEqual([]);
 
@@ -207,4 +232,59 @@ describe("RAG golden evaluation", () => {
       ),
     );
   });
+
+  it.runIf(runReal)("runs the real-embedding eval and writes rag-eval-real.json", async () => {
+    const dataset = loadGoldenDataset();
+    expect(validateDataset(dataset)).toEqual([]);
+
+    const report = await runRagEval(dataset, {
+      db: dbHolder.mock.db,
+      reset: true,
+      embeddingMode: "real",
+    });
+
+    expect(report.config.embeddingMode).toBe("real");
+    expect(report.config.networkCalls).toBe(true);
+    expect(report.config.embedding).not.toBe(
+      "eval-deterministic-bag-of-words-v1",
+    );
+    expect(report.cases).toHaveLength(dataset.cases.length);
+
+    expectStructuralInvariants(report);
+    expectSafetyInvariants(report);
+
+    writeEvalReports(report, EVAL_REPORTS_DIR, "rag-eval-real");
+  });
+
+  it.runIf(runFixture && runReal)(
+    "writes the fixture-vs-real embedding comparison",
+    () => {
+      const fixture = JSON.parse(
+        fs.readFileSync(
+          path.join(EVAL_REPORTS_DIR, "rag-eval-fixture.json"),
+          "utf8",
+        ),
+      ) as EvalReport;
+      const real = JSON.parse(
+        fs.readFileSync(
+          path.join(EVAL_REPORTS_DIR, "rag-eval-real.json"),
+          "utf8",
+        ),
+      ) as EvalReport;
+
+      const comparison = buildEmbeddingComparison(fixture, real);
+      expect(comparison.rows.map((row) => row.key)).toEqual(
+        expect.arrayContaining([
+          "recall@1",
+          "recall@3",
+          "recall@5",
+          "mrr",
+          "abstention-accuracy",
+          "route-accuracy",
+        ]),
+      );
+
+      writeEmbeddingComparisonReports(comparison, EVAL_REPORTS_DIR);
+    },
+  );
 });

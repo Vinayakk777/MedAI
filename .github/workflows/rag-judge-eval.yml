@@ -1,0 +1,105 @@
+name: RAG LLM-as-Judge Eval (opt-in)
+
+# Manual-only: runs the live Python judge harness against a reachable MedAI API.
+# It requires a deployed API token and an LLM judge key, so it is intentionally
+# not triggered by push or pull_request.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: "Dataset alias or path (golden or extended)"
+        required: false
+        default: "extended"
+        type: string
+      mode:
+        description: "Endpoint mode: chat, query, or retrieve"
+        required: false
+        default: "chat"
+        type: choice
+        options:
+          - chat
+          - query
+          - retrieve
+      base_url:
+        description: "API base URL (leave blank to use vars.APP_URL or the default deployment)"
+        required: false
+        default: ""
+        type: string
+      limit:
+        description: "Optional max number of cases (blank = all)"
+        required: false
+        default: ""
+        type: string
+      agreement:
+        description: "Run a second judge when both OPENAI_API_KEY and GROQ_API_KEY are configured"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: rag-judge-eval
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install harness with test dependencies
+        run: python -m pip install -e "./evals/python[dev]"
+      - name: Run hermetic unit tests
+        run: python -m pytest evals/python
+
+  live-judge:
+    needs: python-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MEDAI_API_URL: ${{ inputs.base_url || vars.APP_URL || 'https://medai26.onrender.com' }}
+      MEDAI_API_TOKEN: ${{ secrets.MEDAI_API_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: evals/python/pyproject.toml
+      - name: Install harness
+        run: python -m pip install -e "./evals/python[dev]"
+      - name: Run live LLM-as-judge evaluation
+        shell: bash
+        run: |
+          args=(
+            --dataset "${{ inputs.dataset }}"
+            --mode "${{ inputs.mode }}"
+            --base-url "$MEDAI_API_URL"
+            --output-dir "evals/python/reports"
+            --report-name "live-judge-report"
+          )
+          if [ -n "${{ inputs.limit }}" ]; then
+            args+=(--limit "${{ inputs.limit }}")
+          fi
+          if [ "${{ inputs.agreement }}" = "true" ]; then
+            args+=(--agreement)
+          fi
+          python evals/python/run_eval.py "${args[@]}"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-judge-eval-reports
+          path: |
+            evals/python/reports/*.json
+            evals/python/reports/*.md
+          if-no-files-found: ignore
+          retention-days: 14
